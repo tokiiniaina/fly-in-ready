@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from checker import OutputChecker
 from simulator import Simulator
 from map_data import MapData
-from parser_function_init import MapParser
+from map import MapParser
 
 _TOKEN = re.compile(r"D(\d+)-(.+)")
 

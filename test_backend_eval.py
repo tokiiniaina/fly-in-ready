@@ -4,7 +4,7 @@ import unittest
 
 from checker import OutputChecker
 from map_data import MapData
-from parser_function_init import MapParser
+from map import MapParser
 from simulator import Simulator
 from viewer_paths import MAPS_DIR
 

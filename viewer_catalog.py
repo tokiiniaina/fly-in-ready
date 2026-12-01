@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from map_data import MapData
-from parser_function_init import MapParser
+from map import MapParser
 from viewer_paths import DRONES_DIR, MAPS_DIR
 
 DIFFICULTIES: tuple[str, ...] = ("EASY", "MEDIUM", "HARD", "CHALLENGER")

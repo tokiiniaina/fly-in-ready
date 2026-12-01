@@ -4,7 +4,7 @@ import argparse
 import sys
 
 from checker import OutputChecker
-from parser_function_init import MapParser
+from map import MapParser
 from simulator import Simulator
 
 
