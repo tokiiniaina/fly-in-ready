@@ -2,6 +2,7 @@
 
 import re
 
+from parse_error import ParseError
 from src_zone import Zone
 
 
@@ -15,35 +16,26 @@ class ZoneParser:
     def parse(self, line: str, line_number: int) -> tuple[str, Zone]:
         """Parse a zone declaration and return its kind and data."""
         if ":" not in line:
-            raise ValueError(
-                f"Line {line_number}: invalid zone declaration"
-            )
-
+            raise ParseError(line_number, "invalid zone declaration")
         prefix, content = line.split(":", 1)
         prefix = prefix.strip()
+        if prefix not in self.PREFIXES:
+            raise ParseError(
+                line_number, f"unknown zone declaration '{prefix}'")
         parts = content.split()
 
-        if prefix not in self.PREFIXES:
-            raise ValueError(
-                f"Line {line_number}: unknown zone declaration '{prefix}'"
-            )
         if len(parts) < 3:
-            raise ValueError(
-                f"Line {line_number}: expected a name and two coordinates"
-            )
+            raise ParseError(
+                line_number, "expected a name and two coordinates")
         if "-" in parts[0]:
-            raise ValueError(
-                f"Line {line_number}: zone names cannot contain dashes"
-            )
+            raise ParseError(line_number, "zone names cannot contain dashes")
 
         x, y = self._read_coordinates(parts[1:3], line_number)
         metadata = self._read_metadata(parts[3:], line_number)
 
         zone_type = metadata.get("zone", "normal")
         if zone_type not in self.ZONE_TYPES:
-            raise ValueError(
-                f"Line {line_number}: invalid zone type '{zone_type}'"
-            )
+            raise ParseError(line_number, f"invalid zone type '{zone_type}'")
 
         zone = Zone(
             name=parts[0],
@@ -62,9 +54,7 @@ class ZoneParser:
     ) -> tuple[int, int]:
         """Read the two integer coordinates of a zone."""
         if any(re.fullmatch(r"[+-]?[0-9]+", v) is None for v in values):
-            raise ValueError(
-                f"Line {line_number}: coordinates must be integers"
-            )
+            raise ParseError(line_number, "coordinates must be integers")
         return int(values[0]), int(values[1])
 
     def _read_metadata(
@@ -78,32 +68,25 @@ class ZoneParser:
 
         text = " ".join(tokens)
         if not (text.startswith("[") and text.endswith("]")):
-            raise ValueError(
-                f"Line {line_number}: invalid metadata block"
-            )
+            raise ParseError(line_number, "invalid metadata block")
 
         text = text[1:-1].strip()
         if not text:
-            raise ValueError(
-                f"Line {line_number}: metadata block cannot be empty"
-            )
+            raise ParseError(line_number, "metadata block cannot be empty")
 
         metadata: dict[str, str] = {}
         for item in text.split():
             if not re.fullmatch(r"[a-z_]+=[^\s=\[\]]+", item):
-                raise ValueError(
-                    f"Line {line_number}: invalid metadata item '{item}'"
-                )
+                raise ParseError(
+                    line_number, f"invalid metadata item '{item}'")
 
             key, value = item.split("=", 1)
             if key not in self.METADATA_KEYS:
-                raise ValueError(
-                    f"Line {line_number}: unknown zone metadata '{key}'"
-                )
+                raise ParseError(
+                    line_number, f"unknown zone metadata '{key}'")
             if key in metadata:
-                raise ValueError(
-                    f"Line {line_number}: duplicate metadata '{key}'"
-                )
+                raise ParseError(
+                    line_number, f"duplicate metadata '{key}'")
             metadata[key] = value
 
         return metadata
@@ -120,14 +103,10 @@ class ZoneParser:
 
         value = metadata["max_drones"]
         if not value.isascii() or not value.isdigit():
-            raise ValueError(
-                f"Line {line_number}: max_drones must "
-                "be a positive integer"
-            )
+            raise ParseError(
+                line_number, "max_drones must be a positive integer")
 
         capacity = int(value)
         if capacity <= 0:
-            raise ValueError(
-                f"Line {line_number}: max_drones must be positive"
-            )
+            raise ParseError(line_number, "max_drones must be positive")
         return capacity if prefix == "hub" else 1
