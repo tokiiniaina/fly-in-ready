@@ -4,6 +4,7 @@ from graph import Graph, LinkKey
 from lines import LineReader
 from map_data import MapData
 from nb_drones import DroneCountParser
+from parse_error import ParseError
 from parser_function_connection import ConnectionParser
 from parser_function_zone import ZoneParser
 
@@ -41,12 +42,10 @@ class MapParser:
         if self._drones.is_declaration(first_line):
             return
 
-        if any(self._drones.is_declaration(line) for _, line in lines):
-            raise ValueError(
-                f"Line {first_number}: "
-                "'nb_drones' must be the first declaration"
-            )
-        raise ValueError("Missing 'nb_drones' declaration")
+        if not any(self._drones.is_declaration(line) for _, line in lines):
+            raise ValueError("Missing 'nb_drones' declaration")
+        raise ParseError(
+            first_number, "'nb_drones' must be the first declaration")
 
     def _read_line(
         self,
@@ -58,9 +57,8 @@ class MapParser:
         """Send one line to the right parser and store the result."""
         if self._drones.is_declaration(line):
             if data.nb_drones:
-                raise ValueError(
-                    f"Line {line_number}: duplicate nb_drones declaration"
-                )
+                raise ParseError(
+                    line_number, "duplicate nb_drones declaration")
             data.nb_drones = self._drones.parse(line, line_number)
 
         elif line.startswith(("hub:", "start_hub:", "end_hub:")):
@@ -70,32 +68,28 @@ class MapParser:
             self._add_connection(data, seen, line, line_number)
 
         else:
-            raise ValueError(
-                f"Line {line_number}: unknown declaration '{line}'"
-            )
+            raise ParseError(
+                line_number, f"unknown declaration '{line}'")
 
     def _add_zone(self, data: MapData, line: str, line_number: int) -> None:
         """Parse a zone line and register it (and start/end markers)."""
         kind, zone = self._zones.parse(line, line_number)
 
         if zone.name in data.zones:
-            raise ValueError(
-                f"Line {line_number}: duplicate zone name '{zone.name}'"
-            )
+            raise ParseError(
+                line_number, f"duplicate zone name '{zone.name}'")
         data.zones[zone.name] = zone
 
         if kind == "start_hub":
             if data.start_hub is not None:
-                raise ValueError(
-                    f"Line {line_number}: duplicate start_hub declaration"
-                )
+                raise ParseError(
+                    line_number, "duplicate start_hub declaration")
             data.start_hub = zone.name
 
         elif kind == "end_hub":
             if data.end_hub is not None:
-                raise ValueError(
-                    f"Line {line_number}: duplicate end_hub declaration"
-                )
+                raise ParseError(
+                    line_number, "duplicate end_hub declaration")
             data.end_hub = zone.name
 
     def _add_connection(
@@ -110,16 +104,14 @@ class MapParser:
 
         for name in (connection.zone1, connection.zone2):
             if name not in data.zones:
-                raise ValueError(
-                    f"Line {line_number}: unknown zone '{name}'"
-                )
+                raise ParseError(line_number, f"unknown zone '{name}'")
 
         key = Graph.key(connection.zone1, connection.zone2)
         if key in seen:
-            raise ValueError(
-                f"Line {line_number}: duplicate connection "
-                f"'{connection.zone1}-{connection.zone2}'"
-            )
+            raise ParseError(
+                line_number,
+                "duplicate connection "
+                f"'{connection.zone1}-{connection.zone2}'")
         seen.add(key)
         data.connections.append(connection)
 
