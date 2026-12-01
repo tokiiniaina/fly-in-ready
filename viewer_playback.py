@@ -59,6 +59,16 @@ class PlaybackController:
             return PlaybackStatus.PAUSED
         return PlaybackStatus.READY
 
+    @property
+    def fraction(self) -> float:
+        """Progress through the turns (0 to 1), smooth while playing."""
+        if self.total_turns <= 0:
+            return 1.0
+        extra = 0.0
+        if self._playing:
+            extra = min(self._elapsed / BASE_TURN_SECONDS, 1.0)
+        return min((self.turn + extra) / self.total_turns, 1.0)
+
     def play(self) -> None:
         """Start, resume, or replay from the beginning when finished."""
         if self.turn >= self.total_turns and self._started:

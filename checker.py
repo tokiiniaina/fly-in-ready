@@ -3,12 +3,8 @@
 from collections import Counter
 from dataclasses import dataclass, field
 
+from graph import Graph
 from map_data import MapData
-
-
-def _link_key(zone1: str, zone2: str) -> tuple[str, str]:
-    """Return one consistent key for a link, regardless of direction."""
-    return min(zone1, zone2), max(zone1, zone2)
 
 
 @dataclass
@@ -50,7 +46,7 @@ class OutputChecker:
         self._link_capacities: dict[tuple[str, str], int] = {}
 
         for connection in data.connections:
-            key = _link_key(connection.zone1, connection.zone2)
+            key = Graph.key(connection.zone1, connection.zone2)
             self._neighbors[connection.zone1].add(connection.zone2)
             self._neighbors[connection.zone2].add(connection.zone1)
             self._link_capacities[key] = connection.max_link_capacity
@@ -174,7 +170,7 @@ class OutputChecker:
 
         assert state.flying_from is not None
         assert state.flying_to is not None
-        key = _link_key(state.flying_from, state.flying_to)
+        key = Graph.key(state.flying_from, state.flying_to)
         usage.link_usage[key] += 1
         usage.arrivals[state.flying_to] += 1
 
@@ -226,7 +222,7 @@ class OutputChecker:
         source = state.zone
         self._check_connection(turn, drone_id, source, target)
 
-        key = _link_key(source, target)
+        key = Graph.key(source, target)
         usage.link_usage[key] += 1
         usage.departures[source] += 1
 
@@ -276,7 +272,7 @@ class OutputChecker:
                 f"turn {turn}: only restricted zones use a flight token"
             )
 
-        key = _link_key(source, target)
+        key = Graph.key(source, target)
         usage.link_usage[key] += 1
         usage.departures[source] += 1
 

@@ -49,14 +49,6 @@ def fan(points: list[Point], center: Point = (0.0, 0.0),
     return vertices, triangles
 
 
-def polygon_area(points: list[Point]) -> float:
-    """Absolute area of a simple polygon (shoelace formula)."""
-    total = 0.0
-    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1]):
-        total += ax * by - bx * ay
-    return abs(total) / 2
-
-
 def segment_quad(start: Point, end: Point, width: float,
                  offset: int = 0) -> tuple[list[Vertex], list[Triangle]]:
     """Two triangles covering a thick segment (empty if it is a point)."""

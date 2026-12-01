@@ -1,9 +1,11 @@
 """Ursina application: window, background, screen switching."""
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
 
+from panda3d.core import ClockObject, loadPrcFileData
 from PIL import Image
 from ursina import (
     Entity,
@@ -11,6 +13,7 @@ from ursina import (
     Ursina,
     application,
     camera,
+    scene,
     window,
 )
 
@@ -22,13 +25,39 @@ from viewer_adapters_simulation_adapter import (
 from viewer_catalog import DroneCatalog, MapCatalog
 from viewer_layout import cover_scale
 from viewer_paths import BACKGROUND_PATH
-from viewer_screens_base import Screen
+from viewer_screens_base import ACTIVE_FPS, Screen
 from viewer_screens_menu import MenuScreen
 from viewer_screens_simulation import SimulationScreen
 from viewer_session import ViewerSession
 from viewer_shapes import tint
 
 MAX_FRAME = 0.1
+PROBE_ENV = "FLY_IN_PROBE"
+
+
+class PerfProbe:
+    """Print the frame statistics once per second (opt-in)."""
+
+    def __init__(self) -> None:
+        """Start counting."""
+        self._frames = 0
+        self._busy = 0.0
+        self._since = perf_counter()
+
+    def measure(self, work: Callable[[], None]) -> None:
+        """Run `work` and record how long it took."""
+        start = perf_counter()
+        work()
+        now = perf_counter()
+        self._busy += now - start
+        self._frames += 1
+        if now - self._since >= 1.0:
+            print(f"{self._frames} fps | tick "
+                  f"{1000 * self._busy / self._frames:.2f} ms | "
+                  f"entities {len(scene.entities)}")
+            self._frames = 0
+            self._busy = 0.0
+            self._since = now
 
 
 class _Driver(Entity):
@@ -63,6 +92,9 @@ class ViewerApp:
         self._background: Entity | None = None
         self._background_aspect = 1.0
         self._applied_aspect = 0.0
+        self._frame_rate: int | None = None
+        self._probe: PerfProbe | None = (
+            PerfProbe() if os.environ.get(PROBE_ENV) else None)
         self.session = ViewerSession(maps=[], skins=[])
 
     def run(self) -> int:
@@ -79,8 +111,12 @@ class ViewerApp:
         first = None
         if self._start_map is not None:
             first = SimulationAdapter().run(self._start_map)
+        # The cap is done by the Panda3D clock, not by vsync.
+        loadPrcFileData("", "sync-video 0")
         engine = Ursina(title="Fly-in", borderless=False,
                         development_mode=False)
+        window.vsync = False
+        self.set_frame_rate(ACTIVE_FPS)
         self._configure_window()
         self.session = ViewerSession(MapCatalog().discover(), skins)
         self._make_background()
@@ -160,8 +196,24 @@ class ViewerApp:
         """Close the application."""
         application.quit()
 
+    def set_frame_rate(self, frame_rate: int) -> None:
+        """Cap the frame rate with the Panda3D clock (only on change)."""
+        if frame_rate == self._frame_rate:
+            return
+        clock = ClockObject.getGlobalClock()
+        clock.setMode(ClockObject.MLimited)
+        clock.setFrameRate(frame_rate)
+        self._frame_rate = frame_rate
+
     def tick(self, dt: float) -> None:
-        """Forward a frame to the active screen."""
+        """Forward a frame to the active screen (measured if asked)."""
+        if self._probe is None:
+            self._tick(dt)
+        else:
+            self._probe.measure(lambda: self._tick(dt))
+
+    def _tick(self, dt: float) -> None:
+        """Do the work of one frame."""
         self._fit_background()
         self._apply_pending()
         if self._screen is not None:
@@ -170,4 +222,5 @@ class ViewerApp:
     def on_key(self, key: str) -> None:
         """Forward a key press to the active screen."""
         if self._screen is not None:
+            self._screen.wake()
             self._screen.on_key(key)

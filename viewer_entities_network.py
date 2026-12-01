@@ -195,10 +195,10 @@ class NetworkView:
 
     def _apply(self) -> None:
         """Push the animator samples (plus a gentle hover) to the sprites."""
+        if not self._placed:
+            return
         amplitude = self.layout.drone_height * 0.05
         for drone_id, view in self.drones.items():
-            if not self._placed:
-                return
             sample = self.animator.sample(drone_id)
             lift = max(hover(self._clock, drone_id * 1.7, amplitude)
                        + amplitude, 0.0)

@@ -1,15 +1,15 @@
-"""Functions used to parse map files."""
+"""Classes used to parse map files."""
 
-from lines import read_lines
+from lines import LineReader
 from map import MapParser
-from nb_drones import parse_nb_drones
-from parser_function_connection import parse_connection
-from parser_function_zone import parse_zone
+from nb_drones import DroneCountParser
+from parser_function_connection import ConnectionParser
+from parser_function_zone import ZoneParser
 
 __all__ = [
-    "read_lines",
-    "parse_nb_drones",
+    "LineReader",
+    "DroneCountParser",
     "MapParser",
-    "parse_zone",
-    "parse_connection",
+    "ZoneParser",
+    "ConnectionParser",
 ]

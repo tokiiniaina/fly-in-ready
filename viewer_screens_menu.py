@@ -8,15 +8,17 @@ from viewer_entities_drone import DroneView
 from viewer_entities_network import NetworkView
 from viewer_layout import Rect, fit_size
 from viewer_screens_base import Screen, ScreenHost
-from viewer_shapes import clean, label, rounded_block, tint
+from viewer_shapes import clean, label, panel, tint
 from viewer_ui_controls import Selector, TextButton
 from ursina import Entity
 
 CARD_WIDTH = 0.58
 CARD_HEIGHT = 0.90
-CARD_SCALE = 0.8
+CARD_SCALE = 0.6
 MAX_ERROR_CHARS = 50
 SPRITE_Y = -0.175
+# The map preview is rebuilt only after the arrows stay still this long.
+PREVIEW_DELAY = 0.15
 
 
 class MenuScreen(Screen):
@@ -31,24 +33,26 @@ class MenuScreen(Screen):
         self._sprite: DroneView | None = None
         self._intro = True
         self._clock = 0.0
+        self._due: float | None = None
+        self._due_animate = False
 
     def build(self, aspect: float) -> None:
-        """Draw the card, the selectors and the map preview."""
+        """Draw the texts, the selectors and the map preview."""
         session = self.host.session
         self._preview = None
+        self._due = None
         scale = CARD_SCALE * min(1.0, max(0.78, aspect / 1.5))
         cx = -aspect / 2 + 0.04 + CARD_WIDTH * scale / 2
         card = Entity(parent=self.root, position=(cx, 0, 0),
                       scale=(scale, scale, 1))
-        rounded_block(card, 0, 0, CARD_WIDTH, CARD_HEIGHT, 0.04,
-                      theme.PANEL, 1.0)
-        label(card, "FLY-IN", 0, 0.34, 3.2, theme.TEXT)
-        label(card, "MAP", 0, 0.19, 0.9, theme.TEXT)
+        panel(card, 0, 0, CARD_WIDTH, CARD_HEIGHT)
+        label(card, "FLY-IN", 0, 0.35, 2.6, theme.INK)
+        label(card, "MAP", 0, 0.19, 0.9, theme.LABEL)
         self._maps = Selector(card, 0, 0.15, 0.46,
                               lambda: self._browse_map(-1),
                               lambda: self._browse_map(1))
-        self._info = label(card, "", 0, 0.085, 0.7, theme.MUTED)
-        label(card, "DRONE", 0, -0.025, 0.9, theme.TEXT)
+        self._info = label(card, "", 0, 0.085, 0.7, theme.VALUE)
+        label(card, "DRONE", 0, -0.025, 0.9, theme.LABEL)
         self._skins = Selector(card, 0, -0.075, 0.46,
                                lambda: self._browse_skin(-1),
                                lambda: self._browse_skin(1))
@@ -57,10 +61,9 @@ class MenuScreen(Screen):
             0.12)
         self._sprite.place(0, SPRITE_Y)
         self._play = TextButton(card, "PLAY", 0, -0.30, 0.40, 0.085,
-                                self._start, 1.7, theme.TEXT)
-        TextButton(card, "QUIT", 0, -0.385, 0.2, 0.06,
-                   self.host.quit, 1.0, theme.TEXT)
-        self._notice = label(card, self._message, 0, -0.425, 0.55,
+                                self._start, 1.7)
+        TextButton(card, "QUIT", 0, -0.385, 0.2, 0.06, self.host.quit)
+        self._notice = label(card, self._message, 0, -0.43, 0.55,
                              theme.WARN)
         left = cx + CARD_WIDTH * scale / 2 + 0.04
         right = aspect / 2 - 0.04
@@ -75,9 +78,20 @@ class MenuScreen(Screen):
         if self._sprite is not None:
             lift = hover(self._clock, 0.0, 0.006) + 0.006
             self._sprite.apply(0, SPRITE_Y, True, lift=lift)
+        self._update_preview(dt)
+        self.pace(dt, False)
+        super().update(dt)
+
+    def _update_preview(self, dt: float) -> None:
+        """Build the pending preview once the input settled."""
+        if self._due is not None:
+            self._due -= dt
+            if self._due <= 0:
+                self._due = None
+                self._draw_preview(self.host.session.entry,
+                                   self._due_animate)
         if self._preview is not None:
             self._preview.update(dt)
-        super().update(dt)
 
     def on_key(self, key: str) -> None:
         """Arrow keys browse, enter plays."""
@@ -93,17 +107,18 @@ class MenuScreen(Screen):
             action()
 
     def _browse_map(self, delta: int) -> None:
-        """Select another map."""
+        """Select another map (the preview is rebuilt after a pause)."""
         self.host.session.move_map(delta)
         self._message = ""
-        self._refresh(True)
+        self._refresh(True, PREVIEW_DELAY)
 
     def _browse_skin(self, delta: int) -> None:
         """Select another drone sprite."""
         self.host.session.move_skin(delta)
-        self._refresh(False)
+        self._refresh(False, 0.0, redraw=False)
 
-    def _refresh(self, animate: bool) -> None:
+    def _refresh(self, animate: bool, delay: float = 0.0,
+                 redraw: bool = True) -> None:
         """Update the texts, the sprite and the preview."""
         session = self.host.session
         entry = session.entry
@@ -121,10 +136,18 @@ class MenuScreen(Screen):
             text = entry.summary()[:MAX_ERROR_CHARS]
         self._info.text = clean(text)
         self._info.scale = fit_size(text, 0.75, 0.52)
-        self._info.color = tint(theme.MUTED if valid else theme.WARN)
+        self._info.color = tint(theme.VALUE if valid else theme.WARN)
         self._show_notice()
         if self._play is not None:
             self._play.set_enabled(valid)
+        if not redraw:
+            return
+        if delay > 0:
+            self._clear_preview()
+            self._due = delay
+            self._due_animate = animate
+            return
+        self._due = None
         self._draw_preview(entry, animate)
 
     def _show_notice(self) -> None:
@@ -132,12 +155,16 @@ class MenuScreen(Screen):
         self._notice.text = clean(self._message)
         self._notice.scale = fit_size(self._message, 0.7, 0.52)
 
-    def _draw_preview(self, entry: MapEntry | None,
-                      animate: bool) -> None:
-        """Draw the selected map WITHOUT drones (zones pop in)."""
+    def _clear_preview(self) -> None:
+        """Remove the current preview, if any."""
         if self._preview is not None:
             self._preview.destroy()
             self._preview = None
+
+    def _draw_preview(self, entry: MapEntry | None,
+                      animate: bool) -> None:
+        """Draw the selected map WITHOUT drones (zones pop in)."""
+        self._clear_preview()
         if entry is not None and entry.data is not None:
             self._preview = NetworkView(self.root, entry.data, self._area,
                                         intro=animate)

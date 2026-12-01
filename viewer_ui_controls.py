@@ -1,4 +1,4 @@
-"""Textual controls: buttons and '< value >' selectors."""
+"""Text buttons and '< value >' selectors."""
 
 from collections.abc import Callable
 from typing import Any
@@ -10,12 +10,12 @@ from viewer_geometry import chevron
 from viewer_shapes import clean, label, tint
 
 
-class _Clickable:
-    """Invisible click area with hover, active and disabled looks."""
+class Clickable:
+    """Invisible click area that recolors its visible part."""
 
     def __init__(self, parent: Any, x: float, y: float, width: float,
                  height: float, on_click: Callable[[], None],
-                 fill: str) -> None:
+                 fill: str = theme.INK) -> None:
         """Create the click area; subclasses draw the visible part."""
         self._on_click = on_click
         self._base = fill
@@ -25,28 +25,26 @@ class _Clickable:
         self._hit = Entity(parent=parent, model="quad", collider="box",
                            color=color.clear, position=(x, y, -0.1),
                            scale=(width, height))
-        self._hit.on_click = self._clicked
+        self._hit.on_click = self.click
         self._hit.on_mouse_enter = self._enter
         self._hit.on_mouse_exit = self._exit
 
     def set_active(self, active: bool) -> None:
-        """Highlight the control (for example the selected speed)."""
-        self._active = active
-        self._paint()
+        """Highlight the control (for example the selected mode)."""
+        if active != self._active:
+            self._active = active
+            self._paint()
 
     def set_enabled(self, enabled: bool) -> None:
         """Enable or disable the control (a disabled one is dimmed)."""
-        self._enabled = enabled
-        self._paint()
+        if enabled != self._enabled:
+            self._enabled = enabled
+            self._paint()
 
     def click(self) -> None:
         """Trigger the action, as a mouse click would."""
         if self._enabled:
             self._on_click()
-
-    def _clicked(self) -> None:
-        """Mouse click handler."""
-        self.click()
 
     def _enter(self) -> None:
         """Mouse enters the click area."""
@@ -63,7 +61,7 @@ class _Clickable:
         if not self._enabled:
             self._set_color(theme.MUTED)
         elif self._hover or self._active:
-            self._set_color(theme.ACCENT)
+            self._set_color(theme.HOVER)
         else:
             self._set_color(self._base)
 
@@ -72,38 +70,34 @@ class _Clickable:
         raise NotImplementedError
 
 
-class TextButton(_Clickable):
+class TextButton(Clickable):
     """A clickable text. It only changes color, it has no background."""
 
     def __init__(self, parent: Any, text: str, x: float, y: float,
                  width: float, height: float, on_click: Callable[[], None],
-                 size: float = 1.0, fill: str = theme.TEXT) -> None:
+                 size: float = 1.0) -> None:
         """Create the text and its invisible click area."""
-        super().__init__(parent, x, y, width, height, on_click, fill)
-        self.text = label(parent, text, x, y, size, fill)
-
-    def set_text(self, text: str) -> None:
-        """Change the displayed text."""
-        self.text.text = clean(text)
+        super().__init__(parent, x, y, width, height, on_click)
+        self.text = label(parent, text, x, y, size, theme.INK)
 
     def _set_color(self, value: str) -> None:
         """Color the text."""
         self.text.color = tint(value)
 
 
-class ArrowButton(_Clickable):
+class ArrowButton(Clickable):
     """A drawn '<' or '>' (Ursina reads a text '<' as a tag)."""
 
     def __init__(self, parent: Any, x: float, y: float, direction: int,
-                 on_click: Callable[[], None], size: float = 0.022,
-                 fill: str = theme.TEXT) -> None:
+                 on_click: Callable[[], None],
+                 size: float = 0.022) -> None:
         """Draw the chevron and its click area."""
-        super().__init__(parent, x, y, 0.07, 0.07, on_click, fill)
+        super().__init__(parent, x, y, 0.07, 0.07, on_click)
         vertices, triangles = chevron(direction, size, size * 0.38)
         self._shape = Entity(
             parent=parent, model=Mesh(vertices=vertices,
                                       triangles=triangles),
-            color=tint(fill), double_sided=True,
+            color=tint(theme.INK), double_sided=True,
             position=(x, y, theme.Z_LABEL))
 
     def _set_color(self, value: str) -> None:
@@ -121,7 +115,7 @@ class Selector:
         half = width / 2
         self.previous = ArrowButton(parent, x - half, y, -1, on_previous)
         self.following = ArrowButton(parent, x + half, y, 1, on_next)
-        self.value = label(parent, "", x, y, size, theme.TEXT)
+        self.value = label(parent, "", x, y, size, theme.INK)
 
     def set_value(self, text: str) -> None:
         """Change the displayed value."""

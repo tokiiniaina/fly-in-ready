@@ -9,6 +9,9 @@ from viewer_adapters_simulation_adapter import SimulationResult
 from viewer_session import ViewerSession
 
 RESIZE_DELAY = 0.15
+ACTIVE_FPS = 60
+IDLE_FPS = 30
+IDLE_DELAY = 5.0
 
 
 class ScreenHost(Protocol):
@@ -25,6 +28,9 @@ class ScreenHost(Protocol):
     def quit(self) -> None:
         """Close the application."""
 
+    def set_frame_rate(self, frame_rate: int) -> None:
+        """Set the target frame rate."""
+
 
 class Screen(ABC):
     """A full-window screen drawn under camera.ui."""
@@ -35,6 +41,7 @@ class Screen(ABC):
         self.root = Entity(parent=camera.ui)
         self._built_aspect = 0.0
         self._waited = 0.0
+        self._idle = 0.0
         self._rebuild_requested = False
 
     @abstractmethod
@@ -48,6 +55,16 @@ class Screen(ABC):
     def request_rebuild(self) -> None:
         """Rebuild on the next frame (never inside an Ursina callback)."""
         self._rebuild_requested = True
+
+    def wake(self) -> None:
+        """Note a user action: back to the full frame rate."""
+        self._idle = 0.0
+
+    def pace(self, dt: float, busy: bool) -> None:
+        """Run at ACTIVE_FPS, or IDLE_FPS after IDLE_DELAY of rest."""
+        self._idle = 0.0 if busy else self._idle + dt
+        self.host.set_frame_rate(
+            IDLE_FPS if self._idle >= IDLE_DELAY else ACTIVE_FPS)
 
     def update(self, dt: float) -> None:
         """Rebuild when asked, or once the window size stopped changing."""
@@ -75,5 +92,6 @@ class Screen(ABC):
             destroy(child)
         self._built_aspect = aspect
         self._waited = 0.0
+        self._idle = 0.0
         self._rebuild_requested = False
         self.build(aspect)

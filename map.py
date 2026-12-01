@@ -1,113 +1,131 @@
 """Parse complete map files."""
 
-from lines import read_lines
+from graph import Graph, LinkKey
+from lines import LineReader
 from map_data import MapData
-from nb_drones import parse_nb_drones
-from parser_function_connection import parse_connection
-from parser_function_zone import parse_zone
-
-
-def _is_nb_drones_declaration(line: str) -> bool:
-    """Recognize the drone-count key with optional colon whitespace."""
-    return ":" in line and line.split(":", 1)[0].strip() == "nb_drones"
+from nb_drones import DroneCountParser
+from parser_function_connection import ConnectionParser
+from parser_function_zone import ZoneParser
 
 
 class MapParser:
     """Parse a map file into a MapData object."""
 
+    def __init__(self) -> None:
+        """Create the parsers used for each kind of line."""
+        self._reader = LineReader()
+        self._drones = DroneCountParser()
+        self._zones = ZoneParser()
+        self._connections = ConnectionParser()
+
     def parse(self, file_path: str) -> MapData:
         """Parse the drone count, zones and connections in a map file."""
-        return _parse_map(file_path)
+        lines = self._reader.read(file_path)
+        self._check_first_line(lines)
 
+        data = MapData()
+        seen: set[LinkKey] = set()
 
-def _parse_map(file_path: str) -> MapData:
-    """Parse the drone count and zones from a map file."""
-    lines = read_lines(file_path)
-    if not lines:
-        raise ValueError("Empty map file")
-    first_line_number, first_line = lines[0]
+        for line_number, line in lines:
+            self._read_line(data, seen, line_number, line)
 
-    if not _is_nb_drones_declaration(first_line):
-        if not any(_is_nb_drones_declaration(line) for _, line in lines):
-            raise ValueError("Missing 'nb_drones' declaration")
-        raise ValueError(
-            f"Line {first_line_number}: "
-            "'nb_drones' must be the first declaration"
-        )
+        self._check_complete(data)
+        return data
 
-    map_data = MapData()
-    nb_drones_found = False
+    def _check_first_line(self, lines: list[tuple[int, str]]) -> None:
+        """Check that 'nb_drones' is the first declaration."""
+        if not lines:
+            raise ValueError("Empty map file")
 
-    seen_connections: set[tuple[str, str]] = set()
-    for line_number, line in lines:
-        if _is_nb_drones_declaration(line):
-            if nb_drones_found:
+        first_number, first_line = lines[0]
+        if self._drones.is_declaration(first_line):
+            return
+
+        if any(self._drones.is_declaration(line) for _, line in lines):
+            raise ValueError(
+                f"Line {first_number}: "
+                "'nb_drones' must be the first declaration"
+            )
+        raise ValueError("Missing 'nb_drones' declaration")
+
+    def _read_line(
+        self,
+        data: MapData,
+        seen: set[LinkKey],
+        line_number: int,
+        line: str,
+    ) -> None:
+        """Send one line to the right parser and store the result."""
+        if self._drones.is_declaration(line):
+            if data.nb_drones:
                 raise ValueError(
                     f"Line {line_number}: duplicate nb_drones declaration"
                 )
-
-            map_data.nb_drones = parse_nb_drones(line, line_number)
-            nb_drones_found = True
+            data.nb_drones = self._drones.parse(line, line_number)
 
         elif line.startswith(("hub:", "start_hub:", "end_hub:")):
-            kind, zone = parse_zone(line, line_number)
-
-            if zone.name in map_data.zones:
-                raise ValueError(
-                    f"Line {line_number}: duplicate zone name '{zone.name}'"
-                )
-
-            map_data.zones[zone.name] = zone
-
-            if kind == "start_hub":
-                if map_data.start_hub is not None:
-                    raise ValueError(
-                        f"Line {line_number}: duplicate start_hub declaration"
-                    )
-                map_data.start_hub = zone.name
-
-            elif kind == "end_hub":
-                if map_data.end_hub is not None:
-                    raise ValueError(
-                        f"Line {line_number}: duplicate end_hub declaration"
-                    )
-                map_data.end_hub = zone.name
+            self._add_zone(data, line, line_number)
 
         elif line.startswith("connection:"):
-            connection = parse_connection(line, line_number)
-            if connection.zone1 not in map_data.zones:
-                raise ValueError(
-                    f"Line {line_number}: unknown zone "
-                    f"'{connection.zone1}'"
-                )
-            if connection.zone2 not in map_data.zones:
-                raise ValueError(
-                    f"Line {line_number}: unknown zone "
-                    f"'{connection.zone2}'"
-                )
-            first, second = sorted((connection.zone1, connection.zone2))
-            connection_key = (first, second)
-
-            if connection_key in seen_connections:
-                raise ValueError(
-                    f"Line {line_number}: duplicate connection "
-                    f"'{connection.zone1}-{connection.zone2}'"
-                )
-            seen_connections.add(connection_key)
-            map_data.connections.append(connection)
+            self._add_connection(data, seen, line, line_number)
 
         else:
             raise ValueError(
                 f"Line {line_number}: unknown declaration '{line}'"
             )
 
-    if not nb_drones_found:
-        raise ValueError("Missing 'nb_drones' declaration")
+    def _add_zone(self, data: MapData, line: str, line_number: int) -> None:
+        """Parse a zone line and register it (and start/end markers)."""
+        kind, zone = self._zones.parse(line, line_number)
 
-    if map_data.start_hub is None:
-        raise ValueError("Missing 'start_hub' declaration")
+        if zone.name in data.zones:
+            raise ValueError(
+                f"Line {line_number}: duplicate zone name '{zone.name}'"
+            )
+        data.zones[zone.name] = zone
 
-    if map_data.end_hub is None:
-        raise ValueError("Missing 'end_hub' declaration")
+        if kind == "start_hub":
+            if data.start_hub is not None:
+                raise ValueError(
+                    f"Line {line_number}: duplicate start_hub declaration"
+                )
+            data.start_hub = zone.name
 
-    return map_data
+        elif kind == "end_hub":
+            if data.end_hub is not None:
+                raise ValueError(
+                    f"Line {line_number}: duplicate end_hub declaration"
+                )
+            data.end_hub = zone.name
+
+    def _add_connection(
+        self,
+        data: MapData,
+        seen: set[LinkKey],
+        line: str,
+        line_number: int,
+    ) -> None:
+        """Parse a connection line and register it."""
+        connection = self._connections.parse(line, line_number)
+
+        for name in (connection.zone1, connection.zone2):
+            if name not in data.zones:
+                raise ValueError(
+                    f"Line {line_number}: unknown zone '{name}'"
+                )
+
+        key = Graph.key(connection.zone1, connection.zone2)
+        if key in seen:
+            raise ValueError(
+                f"Line {line_number}: duplicate connection "
+                f"'{connection.zone1}-{connection.zone2}'"
+            )
+        seen.add(key)
+        data.connections.append(connection)
+
+    def _check_complete(self, data: MapData) -> None:
+        """Check that the map has a start and an end zone."""
+        if data.start_hub is None:
+            raise ValueError("Missing 'start_hub' declaration")
+        if data.end_hub is None:
+            raise ValueError("Missing 'end_hub' declaration")

@@ -1,14 +1,23 @@
 """Colors and sizes shared by every widget of the viewer."""
 
+import colorsys
+
+# Interface (drawn directly on the desert background).
 INK = "#2b2f3b"
 INK_SOFT = "#3d4353"
-PANEL = "#262a35"
+LABEL = "#2b2f3b"
+VALUE = "#8a3b12"
+HOVER = "#d84315"
+MUTED = "#8a7a5c"
+WARN = "#b71c1c"
 TEXT = "#fff4df"
-MUTED = "#b9a98d"
 ACCENT = "#35d0e6"
-WARN = "#ff6b5e"
 SAND = "#fdbf66"
 NEUTRAL_RIM = "#f6e7c8"
+
+# Translucent panel drawn behind the menus (same blue as normal zones).
+PANEL = "#52b8f2"
+PANEL_ALPHA = 0.4
 
 ZONE_FILL: dict[str, str] = {
     "normal": "#52b8f2",
@@ -19,8 +28,6 @@ ZONE_FILL: dict[str, str] = {
     "end": "#6c5ce7",
 }
 
-SHADOW = "#d49445"
-FLAG_POLE = "#f1ece1"
 ROAD = "#3a4050"
 ROAD_DEAD = "#b79a72"
 ROAD_OUTLINE = "#252936"
@@ -51,6 +58,14 @@ NAMED_COLORS: dict[str, str] = {
     "silver": "#c0c0c0",
 }
 
+
+def rainbow_color(phase: float) -> str:
+    """Return a vivid color from the rainbow at a normalized phase."""
+    red, green, blue = colorsys.hsv_to_rgb(phase % 1.0, 0.85, 1.0)
+    channels = (round(value * 255) for value in (red, green, blue))
+    return "#{:02x}{:02x}{:02x}".format(*channels)
+
+
 # Z layers of camera.ui: larger z is further from the viewer.
 Z_BACKGROUND = 5.0
 Z_ROAD = 1.0
@@ -62,10 +77,3 @@ Z_LABEL = -0.2
 def map_color(word: str) -> str | None:
     """Return the hex color of a map color word, None if unknown."""
     return NAMED_COLORS.get(word.strip().lower())
-
-
-def lighten(value: str, amount: float) -> str:
-    """Mix a '#rrggbb' color with white (amount 0 to 1)."""
-    channels = [int(value[i:i + 2], 16) for i in (1, 3, 5)]
-    mixed = [round(c + (255 - c) * amount) for c in channels]
-    return "#{:02x}{:02x}{:02x}".format(*mixed)

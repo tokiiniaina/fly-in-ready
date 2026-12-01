@@ -1,9 +1,6 @@
 """Simulation screen: the network, the drones and the textual HUD."""
 
-from viewer_adapters_simulation_adapter import (
-    SimulationAdapter,
-    SimulationResult,
-)
+from viewer_adapters_simulation_adapter import SimulationResult
 from viewer_catalog import DroneSkin, MapEntry
 from viewer_entities_network import (
     PAN_STEP,
@@ -13,7 +10,12 @@ from viewer_entities_network import (
 from viewer_layout import Rect
 from viewer_playback import PlaybackController, PlaybackStatus
 from viewer_screens_base import Screen, ScreenHost
-from viewer_ui_hud import HUD_WIDTH, Hud, HudActions
+from viewer_ui_hud import HUD_SPAN, Hud, HudActions
+from viewer_ui_timeline import TimelineBar
+
+BAR_HEIGHT = 0.075
+BAR_MARGIN = 0.025
+MAP_TOP = 0.46
 
 
 class SimulationScreen(Screen):
@@ -30,6 +32,7 @@ class SimulationScreen(Screen):
         self._controller.play()
         self._network: NetworkView | None = None
         self._hud: Hud | None = None
+        self._bar: TimelineBar | None = None
         self._intro = True
         self._zoom = 1.0
         self._pan_x = 0.0
@@ -44,9 +47,15 @@ class SimulationScreen(Screen):
         """Draw the HUD on the left and the network on the right."""
         self._network = None
         self._hud = None
-        left = -aspect / 2 + HUD_WIDTH + 0.06
+        self._bar = None
+        left = -aspect / 2 + 0.02 + HUD_SPAN + 0.04
         right = aspect / 2 - 0.03
-        area = Rect((left + right) / 2, 0, max(right - left, 0.3), 0.92)
+        width = max(right - left, 0.3)
+        centre = (left + right) / 2
+        bar_cy = -0.5 + BAR_MARGIN + BAR_HEIGHT / 2
+        map_bottom = bar_cy + BAR_HEIGHT / 2 + 0.02
+        area = Rect(centre, (MAP_TOP + map_bottom) / 2, width,
+                    MAP_TOP - map_bottom)
         session = self.host.session
         self._network = NetworkView(
             self.root, self._result.data, area, self._skin,
@@ -61,6 +70,9 @@ class SimulationScreen(Screen):
         self._hud = Hud(self.root, self._result.data, self._entry.label,
                         actions)
         self._hud.place(aspect)
+        self._bar = TimelineBar(
+            self.root, Rect(centre, bar_cy, width, BAR_HEIGHT),
+            self._controller.total_turns)
         self._refresh()
 
     def update(self, dt: float) -> None:
@@ -69,7 +81,17 @@ class SimulationScreen(Screen):
             self._refresh(animate=True)
         if self._network is not None:
             self._network.update(dt)
+        playing = self._controller.status is PlaybackStatus.PLAYING
+        self.pace(dt, playing)
+        if playing:
+            self._sync_bar()
         super().update(dt)
+
+    def _sync_bar(self) -> None:
+        """Move the progress bar to the current turn."""
+        if self._bar is not None:
+            self._bar.update(self._controller.turn,
+                             self._controller.fraction)
 
     def on_key(self, key: str) -> None:
         """Keyboard shortcuts mirroring the buttons."""
@@ -151,16 +173,10 @@ class SimulationScreen(Screen):
         self._refresh()
 
     def _restart(self) -> None:
-        """RESTART: run the backend again, then replay from turn 0."""
-        try:
-            result = SimulationAdapter().run(str(self._entry.path))
-        except (OSError, ValueError) as error:
-            self.host.open_menu(f"ERROR: {error}")
-            return
-        self._result = result
+        """RESTART: replay the same (deterministic) result from turn 0."""
         speed = self._controller.speed_index
         self._controller = PlaybackController(
-            result.timeline.total_turns, speed)
+            self._result.timeline.total_turns, speed)
         self._controller.restart()
         self._intro = True
         self.request_rebuild()
@@ -178,6 +194,7 @@ class SimulationScreen(Screen):
         if animate:
             duration = max(0.06, self._controller.turn_seconds * 0.75)
         self._network.show_state(state, duration)
+        self._sync_bar()
         self._hud.refresh(self._controller, state, self._result)
         status = self._controller.status
         self._hud.buttons["play"].set_active(

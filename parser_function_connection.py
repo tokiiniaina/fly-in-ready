@@ -5,87 +5,77 @@ import re
 from src_connection import Connection
 
 
-def parse_connection(
-    line: str,
-    line_number: int,
-) -> Connection:
-    """Parse a connection declaration and return its data."""
-    line = line.strip()
+class ConnectionParser:
+    """Parse 'connection: <zone1>-<zone2> [max_link_capacity=N]'."""
 
-    match = re.fullmatch(
-        r"connection:\s*([^\s\-]+)-([^\s\-]+)(?:\s+(.*))?",
-        line,
-    )
+    PATTERN = re.compile(r"connection:\s*([^\s\-]+)-([^\s\-]+)(?:\s+(.*))?")
 
-    if match is None:
-        raise ValueError(
-            f"Line {line_number}: invalid connection declaration"
+    def parse(self, line: str, line_number: int) -> Connection:
+        """Parse a connection declaration and return its data."""
+        match = self.PATTERN.fullmatch(line.strip())
+
+        if match is None:
+            raise ValueError(
+                f"Line {line_number}: invalid connection declaration"
+            )
+
+        zone1, zone2, metadata_block = match.groups()
+
+        if zone1 == zone2:
+            raise ValueError(
+                f"Line {line_number}: a connection must link two "
+                "different zones"
+            )
+
+        capacity = 1
+        if metadata_block is not None:
+            capacity = self._read_capacity(metadata_block, line_number)
+
+        return Connection(
+            zone1=zone1,
+            zone2=zone2,
+            max_link_capacity=capacity,
         )
 
-    zone1, zone2, metadata_block = match.groups()
-
-    if zone1 == zone2:
-        raise ValueError(
-            f"Line {line_number}: a connection must link two "
-            "different zones"
-        )
-
-    max_link_capacity = 1
-
-    if metadata_block is not None:
-        if not (
-            metadata_block.startswith("[")
-            and metadata_block.endswith("]")
-        ):
+    def _read_capacity(self, block: str, line_number: int) -> int:
+        """Read max_link_capacity from a '[...]' metadata block."""
+        if not (block.startswith("[") and block.endswith("]")):
             raise ValueError(
                 f"Line {line_number}: invalid metadata block"
             )
 
-        metadata_text = metadata_block[1:-1].strip()
+        text = block[1:-1].strip()
 
-        metadata_keys = re.findall(r"([a-z_]+)\s*=", metadata_text)
-        if len(metadata_keys) != len(set(metadata_keys)):
+        keys = re.findall(r"([a-z_]+)\s*=", text)
+        if len(keys) != len(set(keys)):
             raise ValueError(
                 f"Line {line_number}: duplicate connection metadata"
             )
 
-        unknown_keys = [
-            key for key in metadata_keys if key != "max_link_capacity"
-        ]
-        if unknown_keys:
+        unknown = [key for key in keys if key != "max_link_capacity"]
+        if unknown:
             raise ValueError(
                 f"Line {line_number}: unknown connection metadata "
-                f"'{unknown_keys[0]}'"
+                f"'{unknown[0]}'"
             )
 
-        metadata_match = re.fullmatch(
-            r"max_link_capacity\s*=\s*([^\s=\[\]]+)",
-            metadata_text,
-        )
-
-        if metadata_match is None:
+        match = re.fullmatch(r"max_link_capacity\s*=\s*([^\s=\[\]]+)", text)
+        if match is None:
             raise ValueError(
                 f"Line {line_number}: invalid connection metadata"
             )
 
-        value = metadata_match.group(1)
-
+        value = match.group(1)
         if not value.isascii() or not value.isdigit():
             raise ValueError(
                 f"Line {line_number}: max_link_capacity must be "
                 "a positive integer"
             )
 
-        max_link_capacity = int(value)
-
-        if max_link_capacity <= 0:
+        capacity = int(value)
+        if capacity <= 0:
             raise ValueError(
                 f"Line {line_number}: max_link_capacity must be "
                 "positive"
             )
-
-    return Connection(
-        zone1=zone1,
-        zone2=zone2,
-        max_link_capacity=max_link_capacity,
-    )
+        return capacity

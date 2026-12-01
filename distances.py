@@ -1,44 +1,28 @@
-
 """Distance of every zone to the end zone using reverse Dijkstra."""
 
 import heapq
 
+from graph import Graph
 from map_data import MapData
 from src_zone import ENTRY_COST
-
-
-def build_neighbors(data: MapData) -> dict[str, list[str]]:
-    """Build adjacency lists while preserving connection order."""
-    neighbors: dict[str, list[str]] = {
-        name: [] for name in data.zones
-    }
-
-    for connection in data.connections:
-        neighbors[connection.zone1].append(connection.zone2)
-        neighbors[connection.zone2].append(connection.zone1)
-
-    return neighbors
 
 
 class DistanceMap:
     """Store the shortest distance from every zone to the end."""
 
-    def __init__(self, data: MapData) -> None:
+    def __init__(self, data: MapData, graph: Graph) -> None:
         """Build the reverse Dijkstra distance table."""
-        self._dist: dict[str, int] = self._build(data)
+        self._data = data
+        self._graph = graph
+        self._dist: dict[str, int] = self._build()
 
-    @staticmethod
-    def _build(data: MapData) -> dict[str, int]:
+    def _build(self) -> dict[str, int]:
         """Return the distance to the end for every reachable zone."""
-        if data.end_hub is None:
+        end = self._data.end_hub
+        zones = self._data.zones
+
+        if end is None or zones[end].zone_type not in ENTRY_COST:
             return {}
-
-        end = data.end_hub
-
-        if data.zones[end].zone_type not in ENTRY_COST:
-            return {}
-
-        neighbors = build_neighbors(data)
 
         distances: dict[str, int] = {end: 0}
         queue: list[tuple[int, str]] = [(0, end)]
@@ -49,13 +33,11 @@ class DistanceMap:
             if distance > distances[zone]:
                 continue
 
-            cost = ENTRY_COST[data.zones[zone].zone_type]
+            candidate = distance + ENTRY_COST[zones[zone].zone_type]
 
-            for previous in neighbors[zone]:
-                if data.zones[previous].zone_type not in ENTRY_COST:
+            for previous in self._graph.neighbors(zone):
+                if zones[previous].zone_type not in ENTRY_COST:
                     continue
-
-                candidate = distance + cost
 
                 if candidate < distances.get(previous, candidate + 1):
                     distances[previous] = candidate

@@ -5,124 +5,129 @@ import re
 from src_zone import Zone
 
 
-def parse_zone(line: str, line_number: int) -> tuple[str, Zone]:
-    """Parse a zone declaration and return its kind and data."""
+class ZoneParser:
+    """Parse 'hub', 'start_hub' and 'end_hub' declarations."""
 
-    if ":" not in line:
-        raise ValueError(
-            f"Line {line_number}: invalid zone declaration"
+    PREFIXES = ("hub", "start_hub", "end_hub")
+    ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
+    METADATA_KEYS = ("zone", "color", "max_drones")
+
+    def parse(self, line: str, line_number: int) -> tuple[str, Zone]:
+        """Parse a zone declaration and return its kind and data."""
+        if ":" not in line:
+            raise ValueError(
+                f"Line {line_number}: invalid zone declaration"
+            )
+
+        prefix, content = line.split(":", 1)
+        prefix = prefix.strip()
+        parts = content.split()
+
+        if prefix not in self.PREFIXES:
+            raise ValueError(
+                f"Line {line_number}: unknown zone declaration '{prefix}'"
+            )
+        if len(parts) < 3:
+            raise ValueError(
+                f"Line {line_number}: expected a name and two coordinates"
+            )
+        if "-" in parts[0]:
+            raise ValueError(
+                f"Line {line_number}: zone names cannot contain dashes"
+            )
+
+        x, y = self._read_coordinates(parts[1:3], line_number)
+        metadata = self._read_metadata(parts[3:], line_number)
+
+        zone_type = metadata.get("zone", "normal")
+        if zone_type not in self.ZONE_TYPES:
+            raise ValueError(
+                f"Line {line_number}: invalid zone type '{zone_type}'"
+            )
+
+        zone = Zone(
+            name=parts[0],
+            x=x,
+            y=y,
+            zone_type=zone_type,
+            color=metadata.get("color", "none"),
+            max_drones=self._read_max_drones(metadata, prefix, line_number),
         )
+        return prefix, zone
 
-    prefix, content = line.split(":", 1)
-    prefix = prefix.strip()
-    content = content.strip()
+    def _read_coordinates(
+        self,
+        values: list[str],
+        line_number: int,
+    ) -> tuple[int, int]:
+        """Read the two integer coordinates of a zone."""
+        if any(re.fullmatch(r"[+-]?[0-9]+", v) is None for v in values):
+            raise ValueError(
+                f"Line {line_number}: coordinates must be integers"
+            )
+        return int(values[0]), int(values[1])
 
-    if prefix not in ("hub", "start_hub", "end_hub"):
-        raise ValueError(
-            f"Line {line_number}: unknown zone declaration '{prefix}'"
-        )
+    def _read_metadata(
+        self,
+        tokens: list[str],
+        line_number: int,
+    ) -> dict[str, str]:
+        """Read the optional '[key=value ...]' block of a zone."""
+        if not tokens:
+            return {}
 
-    parts = content.split()
-
-    if len(parts) < 3:
-        raise ValueError(
-            f"Line {line_number}: expected a name and two coordinates"
-        )
-
-    name = parts[0]
-
-    if "-" in name:
-        raise ValueError(
-            f"Line {line_number}: zone names cannot contain dashes"
-        )
-
-    if any(re.fullmatch(r"[+-]?[0-9]+", value) is None
-           for value in parts[1:3]):
-        raise ValueError(
-            f"Line {line_number}: coordinates must be integers"
-        )
-    x, y = int(parts[1]), int(parts[2])
-
-    zone_type = "normal"
-    color = "none"
-    max_drones = 1
-
-    metadata_text = " ".join(parts[3:])
-
-    if metadata_text:
-        if not (
-            metadata_text.startswith("[")
-            and metadata_text.endswith("]")
-        ):
+        text = " ".join(tokens)
+        if not (text.startswith("[") and text.endswith("]")):
             raise ValueError(
                 f"Line {line_number}: invalid metadata block"
             )
 
-        metadata_text = metadata_text[1:-1].strip()
-
-        if not metadata_text:
+        text = text[1:-1].strip()
+        if not text:
             raise ValueError(
                 f"Line {line_number}: metadata block cannot be empty"
             )
 
         metadata: dict[str, str] = {}
-
-        for item in metadata_text.split():
+        for item in text.split():
             if not re.fullmatch(r"[a-z_]+=[^\s=\[\]]+", item):
                 raise ValueError(
                     f"Line {line_number}: invalid metadata item '{item}'"
                 )
 
             key, value = item.split("=", 1)
-
-            if key not in ("zone", "color", "max_drones"):
+            if key not in self.METADATA_KEYS:
                 raise ValueError(
                     f"Line {line_number}: unknown zone metadata '{key}'"
                 )
-
             if key in metadata:
                 raise ValueError(
                     f"Line {line_number}: duplicate metadata '{key}'"
                 )
-
             metadata[key] = value
 
-        zone_type = metadata.get("zone", "normal")
-        color = metadata.get("color", "none")
+        return metadata
 
-        if zone_type not in (
-            "normal", "blocked", "restricted", "priority"
-        ):
+    def _read_max_drones(
+        self,
+        metadata: dict[str, str],
+        prefix: str,
+        line_number: int,
+    ) -> int:
+        """Read max_drones; start and end zones ignore it (unlimited)."""
+        if "max_drones" not in metadata:
+            return 1
+
+        value = metadata["max_drones"]
+        if not value.isascii() or not value.isdigit():
             raise ValueError(
-                f"Line {line_number}: invalid zone type '{zone_type}'"
+                f"Line {line_number}: max_drones must "
+                "be a positive integer"
             )
 
-        if "max_drones" in metadata:
-            value = metadata["max_drones"]
-
-            if not value.isascii() or not value.isdigit():
-                raise ValueError(
-                    f"Line {line_number}: max_drones must "
-                    "be a positive integer"
-                )
-
-            capacity = int(value)
-
-            if capacity <= 0:
-                raise ValueError(
-                    f"Line {line_number}: max_drones must be positive"
-                )
-
-            if prefix == "hub":
-                max_drones = capacity
-
-    zone = Zone(
-        name=name,
-        x=x,
-        y=y,
-        zone_type=zone_type,
-        color=color,
-        max_drones=max_drones,
-    )
-
-    return prefix, zone
+        capacity = int(value)
+        if capacity <= 0:
+            raise ValueError(
+                f"Line {line_number}: max_drones must be positive"
+            )
+        return capacity if prefix == "hub" else 1
