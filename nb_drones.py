@@ -14,14 +14,7 @@ class DroneCountParser:
 
     def parse(self, line: str, line_number: int) -> int:
         """Parse a 'nb_drones: <positive_integer>' declaration."""
-        parts = line.split(":", 1)
-
-        if len(parts) != 2 or parts[0].strip() != self.KEY:
-            raise ValueError(
-                f"Line {line_number}: "
-                "expected 'nb_drones: <positive_integer>'"
-            )
-        value = parts[1].strip()
+        value = line.split(":", 1)[1].strip()
 
         if re.fullmatch(r"[0-9]+", value) is None:
             raise ValueError(
