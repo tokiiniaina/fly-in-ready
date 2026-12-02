@@ -1,5 +1,7 @@
 """Main menu: choose a map and a drone, then play."""
 
+import textwrap
+
 import viewer_theme as theme
 from viewer_animation import hover
 from viewer_adapters_simulation_adapter import SimulationAdapter
@@ -29,6 +31,7 @@ class MenuScreen(Screen):
         super().__init__(host)
         self._message = message
         self._preview: NetworkView | None = None
+        self._map_error: Entity | None = None
         self._play: TextButton | None = None
         self._sprite: DroneView | None = None
         self._intro = True
@@ -40,6 +43,7 @@ class MenuScreen(Screen):
         """Draw the texts, the selectors and the map preview."""
         session = self.host.session
         self._preview = None
+        self._map_error = None
         self._due = None
         scale = CARD_SCALE * min(1.0, max(0.78, aspect / 1.5))
         cx = -aspect / 2 + 0.04 + CARD_WIDTH * scale / 2
@@ -63,8 +67,6 @@ class MenuScreen(Screen):
         self._play = TextButton(card, "PLAY", 0, -0.30, 0.40, 0.085,
                                 self._start, 1.7)
         TextButton(card, "QUIT", 0, -0.385, 0.2, 0.06, self.host.quit)
-        self._notice = label(card, self._message, 0, -0.43, 0.55,
-                             theme.WARN)
         left = cx + CARD_WIDTH * scale / 2 + 0.04
         right = aspect / 2 - 0.04
         self._area = Rect((left + right) / 2, 0, max(right - left, 0.2),
@@ -132,12 +134,14 @@ class MenuScreen(Screen):
         valid = entry is not None and entry.valid
         if entry is None:
             text = "ADD MAP FILES TO THE maps FOLDER"
+        elif not valid:
+            text = ""
         else:
-            text = entry.summary()[:MAX_ERROR_CHARS]
+            text = entry.summary()
         self._info.text = clean(text)
         self._info.scale = fit_size(text, 0.75, 0.52)
         self._info.color = tint(theme.VALUE if valid else theme.WARN)
-        self._show_notice()
+        self._show_error_overlay(entry)
         if self._play is not None:
             self._play.set_enabled(valid)
         if not redraw:
@@ -150,10 +154,35 @@ class MenuScreen(Screen):
         self._due = None
         self._draw_preview(entry, animate)
 
-    def _show_notice(self) -> None:
-        """Show the error or message line under the buttons."""
-        self._notice.text = clean(self._message)
-        self._notice.scale = fit_size(self._message, 0.7, 0.52)
+    def _show_error_overlay(self, entry: MapEntry | None) -> None:
+        """Show the selected map's parsing or simulation error in its preview."""
+        if self._map_error is not None:
+            self._map_error.destroy()
+            self._map_error = None
+        if self._message:
+            title = "ERROR"
+            message = self._message.removeprefix("ERROR: ").strip()
+        elif entry is not None and not entry.valid and entry.error is not None:
+            title = "MAP ERROR"
+            message = entry.error
+        else:
+            return
+
+        width = min(0.78, self._area.width * 0.86)
+        self._map_error = Entity(
+            parent=self.root,
+            position=(self._area.cx, self._area.cy, 0),
+        )
+        panel(self._map_error, 0, 0, width, 0.22)
+        title_size = fit_size(title, 0.9, max(width - 0.04, 0.1))
+        label(self._map_error, title, 0, 0.065,
+              title_size, theme.WARN)
+        lines = textwrap.wrap(
+            message, width=48, max_lines=3, placeholder="...")
+        body = "\n".join(lines)
+        size = fit_size(max(lines, key=len, default=""),
+                        0.68, max(width - 0.06, 0.1))
+        label(self._map_error, body, 0, -0.02, size, theme.WARN)
 
     def _clear_preview(self) -> None:
         """Remove the current preview, if any."""
@@ -178,6 +207,6 @@ class MenuScreen(Screen):
             result = SimulationAdapter().run(str(entry.path))
         except (OSError, ValueError) as error:
             self._message = f"ERROR: {error}"[:MAX_ERROR_CHARS + 20]
-            self._show_notice()
+            self._show_error_overlay(entry)
             return
         self.host.open_simulation(result)
