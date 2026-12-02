@@ -7,6 +7,7 @@ from nb_drones import DroneCountParser
 from parse_error import ParseError
 from parser_function_connection import ConnectionParser
 from parser_function_zone import ZoneParser
+from src_zone import Zone
 
 
 class MapParser:
@@ -79,6 +80,7 @@ class MapParser:
         if zone.name in data.zones:
             raise ParseError(
                 line_number, f"duplicate zone name '{zone.name}'")
+        self._check_zone_overlap(data, zone, line_number)
         data.zones[zone.name] = zone
 
         if kind == "start_hub":
@@ -92,6 +94,20 @@ class MapParser:
                 raise ParseError(
                     line_number, "duplicate end_hub declaration")
             data.end_hub = zone.name
+
+    def _check_zone_overlap(
+        self,
+        data: MapData,
+        zone: Zone,
+        line_number: int,
+    ) -> None:
+        """Reject zones that share the same coordinates."""
+        for existing in data.zones.values():
+            if existing.x == zone.x and existing.y == zone.y:
+                raise ParseError(
+                    line_number,
+                    f"zone '{zone.name}' overlaps with zone '{existing.name}'",
+                )
 
     def _add_connection(
         self,
