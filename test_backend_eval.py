@@ -4,11 +4,11 @@ import unittest
 
 from checker import OutputChecker
 from map_data import MapData
-from map import MapParser
+from map_parser import MapParser
 from parse_error import ParseError
-from parser_function_zone import ZoneParser
 from simulator import Simulator
 from viewer_paths import MAPS_DIR
+from zone_parser import ZoneParser
 
 
 class EvalBackendTests(unittest.TestCase):

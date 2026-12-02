@@ -3,8 +3,8 @@
 
 from dataclasses import dataclass, field
 
-from src_connection import Connection
-from src_zone import Zone
+from connection import Connection
+from zone import Zone
 
 
 @dataclass

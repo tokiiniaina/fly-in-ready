@@ -1,13 +1,13 @@
 """Parse complete map files."""
 
+from connection_parser import ConnectionParser
+from drone_count_parser import DroneCountParser
 from graph import Graph, LinkKey
-from lines import LineReader
+from line_reader import LineReader
 from map_data import MapData
-from nb_drones import DroneCountParser
 from parse_error import ParseError
-from parser_function_connection import ConnectionParser
-from parser_function_zone import ZoneParser
-from src_zone import Zone
+from zone import Zone
+from zone_parser import ZoneParser
 
 
 class MapParser:

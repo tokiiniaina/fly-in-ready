@@ -1,7 +1,7 @@
 """Adjacency of the map: who is connected to whom."""
 
 from map_data import MapData
-from src_connection import Connection
+from connection import Connection
 
 LinkKey = tuple[str, str]
 

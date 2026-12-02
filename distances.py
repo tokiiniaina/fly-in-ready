@@ -4,7 +4,7 @@ import heapq
 
 from graph import Graph
 from map_data import MapData
-from src_zone import ENTRY_COST
+from zone import ENTRY_COST
 
 
 class DistanceMap:

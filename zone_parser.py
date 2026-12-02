@@ -3,7 +3,7 @@
 import re
 
 from parse_error import ParseError
-from src_zone import Zone
+from zone import Zone
 
 
 class ZoneParser:

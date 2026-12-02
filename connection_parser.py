@@ -3,7 +3,7 @@
 import re
 
 from parse_error import ParseError
-from src_connection import Connection
+from connection import Connection
 
 
 class ConnectionParser:

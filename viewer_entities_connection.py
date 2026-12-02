@@ -5,7 +5,7 @@ from typing import Any
 
 from ursina import Entity, Mesh
 
-from src_connection import Connection
+from connection import Connection
 import viewer_theme as theme
 from viewer_geometry import (
     Triangle,

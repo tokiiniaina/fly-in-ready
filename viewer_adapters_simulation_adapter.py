@@ -9,9 +9,9 @@ import re
 from dataclasses import dataclass
 
 from checker import OutputChecker
-from simulator import Simulator
 from map_data import MapData
-from map import MapParser
+from map_parser import MapParser
+from simulator import Simulator
 
 _TOKEN = re.compile(r"D(\d+)-(.+)")
 

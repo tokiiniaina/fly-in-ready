@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from distances import DistanceMap
 from graph import Graph, LinkKey
 from map_data import MapData
-from src_zone import ENTRY_COST
+from zone import ENTRY_COST
 
 MAX_TURNS = 10000
 UNLIMITED = 10 ** 9
