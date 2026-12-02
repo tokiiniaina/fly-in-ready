@@ -18,6 +18,7 @@ class ZoneParser:
         if ":" not in line:
             raise ParseError(line_number, "invalid zone declaration")
         prefix, content = line.split(":", 1)
+        content = content.replace("[", " [", 1)
         prefix = prefix.strip()
         if prefix not in self.PREFIXES:
             raise ParseError(
@@ -74,6 +75,8 @@ class ZoneParser:
         if not text:
             raise ParseError(line_number, "metadata block cannot be empty")
 
+        text = re.sub(r"\s*=\*", "=", text)
+
         metadata: dict[str, str] = {}
         for item in text.split():
             if not re.fullmatch(r"[a-z_]+=[^\s=\[\]]+", item):
@@ -98,6 +101,9 @@ class ZoneParser:
         line_number: int,
     ) -> int:
         """Read max_drones; start and end zones ignore it (unlimited)."""
+        if prefix != "hub":
+            return 1
+        
         if "max_drones" not in metadata:
             return 1
 
@@ -109,4 +115,4 @@ class ZoneParser:
         capacity = int(value)
         if capacity <= 0:
             raise ParseError(line_number, "max_drones must be positive")
-        return capacity if prefix == "hub" else 1
+        return capacity

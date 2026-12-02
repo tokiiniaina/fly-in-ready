@@ -9,7 +9,6 @@ class DroneCountParser:
     """Recognize and parse 'nb_drones: <positive_integer up to 30>'."""
 
     KEY = "nb_drones"
-    MAX_DRONES = 30
 
     def is_declaration(self, line: str) -> bool:
         """Recognize the drone-count key with optional colon whitespace."""
@@ -26,8 +25,4 @@ class DroneCountParser:
         nb_drones = int(value)
         if nb_drones <= 0:
             raise ParseError(line_number, "number of drones must be positive")
-        if nb_drones > self.MAX_DRONES:
-            raise ParseError(
-                line_number,
-                f"number of drones must not exceed {self.MAX_DRONES}")
         return nb_drones

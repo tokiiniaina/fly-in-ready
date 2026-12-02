@@ -55,16 +55,17 @@ class MapParser:
         line: str,
     ) -> None:
         """Send one line to the right parser and store the result."""
+        keyword = line.split(":", 1)[0].strip()
         if self._drones.is_declaration(line):
             if data.nb_drones:
                 raise ParseError(
                     line_number, "duplicate nb_drones declaration")
             data.nb_drones = self._drones.parse(line, line_number)
 
-        elif line.startswith(("hub:", "start_hub:", "end_hub:")):
+        elif keyword in ("hub", "start_hub", "end_hub"):
             self._add_zone(data, line, line_number)
 
-        elif line.startswith("connection:"):
+        elif keyword == "connection":
             self._add_connection(data, seen, line, line_number)
 
         else:

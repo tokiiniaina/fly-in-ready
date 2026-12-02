@@ -41,7 +41,7 @@ class ConnectionParser:
             raise ParseError(
                 line_number, f"unknown connection metadata '{unknown[0]}'")
 
-        match = re.fullmatch(r"max_link_capacity\s*=\s*([^\s=\[\]]+)", text)
+        match = re.fullmatch(r"max_link_capacity=([^\s=\[\]]+)", text)
         if match is None:
             raise ParseError(line_number, "invalid connection metadata")
 
