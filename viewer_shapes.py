@@ -56,7 +56,7 @@ def rounded_block(parent: Any, x: float, y: float, width: float,
 
 def panel(parent: Any, x: float, y: float, width: float, height: float,
           z: float = 1.0) -> Any:
-    """Draw a translucent blue rounded panel (behind the texts)."""
+    """Draw a dark rounded panel behind the text."""
     shape = rounded_block(parent, x, y, width, height, 0.04,
                           theme.PANEL, z)
     shape.alpha = theme.PANEL_ALPHA

@@ -12,6 +12,9 @@ class ZoneParser:
     PREFIXES = ("hub", "start_hub", "end_hub")
     ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
     METADATA_KEYS = ("zone", "color", "max_drones")
+    # Bounds match the extents of maps/01_the_impossible_dream.txt.
+    MIN_X, MAX_X = 0, 23
+    MIN_Y, MAX_Y = -2, 2
 
     def parse(self, line: str, line_number: int) -> tuple[str, Zone]:
         """Parse a zone declaration and return its kind and data."""
@@ -33,6 +36,11 @@ class ZoneParser:
 
         x, y = self._read_coordinates(parts[1:3], line_number)
         metadata = self._read_metadata(parts[3:], line_number)
+        if prefix != "hub" and any(key != "color" for key in metadata):
+            raise ParseError(
+                line_number,
+                f"only color metadata is allowed on '{prefix}'",
+            )
 
         zone_type = metadata.get("zone", "normal")
         if zone_type not in self.ZONE_TYPES:
@@ -44,7 +52,7 @@ class ZoneParser:
             y=y,
             zone_type=zone_type,
             color=metadata.get("color", "none"),
-            max_drones=self._read_max_drones(metadata, prefix, line_number),
+            max_drones=self._read_max_drones(metadata, line_number),
         )
         return prefix, zone
 
@@ -56,7 +64,18 @@ class ZoneParser:
         """Read the two integer coordinates of a zone."""
         if any(re.fullmatch(r"[+-]?[0-9]+", v) is None for v in values):
             raise ParseError(line_number, "coordinates must be integers")
-        return int(values[0]), int(values[1])
+        x, y = int(values[0]), int(values[1])
+        if not (
+            self.MIN_X <= x <= self.MAX_X
+            and self.MIN_Y <= y <= self.MAX_Y
+        ):
+            raise ParseError(
+                line_number,
+                f"coordinates must be within "
+                f"x={self.MIN_X}..{self.MAX_X} and "
+                f"y={self.MIN_Y}..{self.MAX_Y}",
+            )
+        return x, y
 
     def _read_metadata(
         self,
@@ -97,13 +116,9 @@ class ZoneParser:
     def _read_max_drones(
         self,
         metadata: dict[str, str],
-        prefix: str,
         line_number: int,
     ) -> int:
-        """Read max_drones; start and end zones ignore it (unlimited)."""
-        if prefix != "hub":
-            return 1
-        
+        """Read max_drones, defaulting to one."""
         if "max_drones" not in metadata:
             return 1
 

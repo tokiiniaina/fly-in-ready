@@ -1,12 +1,17 @@
 """Smoke tests for the standalone 2D viewer in eval."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 from app import CliApplication
 from viewer_adapters_simulation_adapter import SimulationAdapter
 from viewer_app import ViewerApp
-from viewer_catalog import DroneCatalog, MapCatalog
+from viewer_catalog import DroneCatalog, MapCatalog, MapEntry
 from viewer_paths import BACKGROUND_PATH, MAPS_DIR, REPO_ROOT
+from viewer_screens_menu import MenuScreen
+from viewer_session import ViewerSession
 
 
 class EvalViewerTests(unittest.TestCase):
@@ -31,6 +36,41 @@ class EvalViewerTests(unittest.TestCase):
         args = CliApplication._parser().parse_args(["--gui"])
         self.assertTrue(args.gui)
         self.assertIsNone(args.map)
+
+    def test_reload_maps_preserves_current_selection(self) -> None:
+        maps = MapCatalog().discover()
+        self.assertTrue(maps)
+        app = ViewerApp()
+        app.session = ViewerSession(maps=maps, skins=[])
+        app.session.map_index = min(1, len(maps) - 1)
+        selected_path = maps[app.session.map_index].path.resolve()
+
+        selected = app.reload_maps()
+
+        if selected is None:
+            self.fail("selected map disappeared during reload")
+        self.assertEqual(selected.path.resolve(), selected_path)
+
+    def test_menu_reloads_map_after_file_change(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "map.txt"
+            path.write_text("old map", encoding="utf-8")
+            entry = MapEntry(path, "TEST", None, error="invalid")
+            session = ViewerSession(maps=[entry], skins=[])
+            stat = path.stat()
+            menu = MenuScreen.__new__(MenuScreen)
+            menu.host = Mock()
+            menu.host.session = session
+            menu._map_signature = (str(path), stat.st_mtime_ns, stat.st_size)
+            menu._due = None
+            menu._message = ""
+            path.write_text("updated map", encoding="utf-8")
+
+            with patch.object(menu, "_refresh") as refresh:
+                menu._check_map_update()
+
+            menu.host.reload_maps.assert_called_once_with()
+            refresh.assert_called_once_with(True)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ from viewer_adapters_simulation_adapter import (
     SimulationAdapter,
     SimulationResult,
 )
-from viewer_catalog import DroneCatalog, MapCatalog
+from viewer_catalog import DroneCatalog, MapCatalog, MapEntry
 from viewer_layout import cover_scale
 from viewer_paths import BACKGROUND_PATH
 from viewer_screens_base import ACTIVE_FPS, Screen
@@ -169,6 +169,30 @@ class ViewerApp:
         self.session.maps.append(MapCatalog().load(wanted))
         self.session.map_index = len(self.session.maps) - 1
 
+    def reload_maps(self) -> MapEntry | None:
+        """Reload map files while keeping the current map selected."""
+        current = self.session.entry
+        previous_index = self.session.map_index
+        current_path = current.path if current is not None else None
+        wanted = current_path.resolve() if current_path is not None else None
+        maps = MapCatalog().discover()
+
+        selected_index = next(
+            (index for index, entry in enumerate(maps)
+             if entry.path.resolve() == wanted),
+            None,
+        )
+        if current_path is not None and selected_index is None:
+            maps.append(MapCatalog().load(current_path))
+            selected_index = len(maps) - 1
+        elif selected_index is None and maps:
+            selected_index = min(previous_index, len(maps) - 1)
+
+        self.session.maps = maps
+        self.session.map_index = (
+            0 if selected_index is None else selected_index)
+        return self.session.entry
+
     def _apply_pending(self) -> None:
         """Replace the active screen by the queued one, if any."""
         factory, self._pending = self._pending, None
@@ -181,6 +205,7 @@ class ViewerApp:
 
     def open_menu(self, message: str = "") -> None:
         """Show the main menu (on the next frame)."""
+        self.reload_maps()
         self._pending = lambda: MenuScreen(self, message)
 
     def open_simulation(self, result: SimulationResult) -> None:

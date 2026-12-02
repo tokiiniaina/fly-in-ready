@@ -94,8 +94,8 @@ class ZoneView:
                 block(root, 0, 0, r * 0.62, r * 0.62, theme.TEXT, -0.04,
                       angle)
         if capacity > 1 and self.kind not in ("start", "end", "blocked"):
-            smooth_disc(root, r * 0.95, r * 0.95, r * 0.9, theme.INK,
-                        -0.07)
+            smooth_disc(root, r * 0.95, r * 0.95, r * 0.9,
+                        theme.INK_SOFT, -0.07)
             label(root, str(capacity), r * 0.95, r * 0.95,
                   max(r * 14, 0.55), theme.TEXT, theme.Z_LABEL)
 

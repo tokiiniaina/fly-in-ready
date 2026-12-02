@@ -6,6 +6,7 @@ from typing import Protocol
 from ursina import Entity, camera, destroy, window
 
 from viewer_adapters_simulation_adapter import SimulationResult
+from viewer_catalog import MapEntry
 from viewer_session import ViewerSession
 
 RESIZE_DELAY = 0.15
@@ -24,6 +25,9 @@ class ScreenHost(Protocol):
 
     def open_simulation(self, result: SimulationResult) -> None:
         """Show the simulation of a backend result."""
+
+    def reload_maps(self) -> MapEntry | None:
+        """Reload map files while keeping the current map selected."""
 
     def quit(self) -> None:
         """Close the application."""

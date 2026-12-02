@@ -2,22 +2,24 @@
 
 import colorsys
 
-# Interface (drawn directly on the desert background).
-INK = "#2b2f3b"
+# Interface colors.
+WHITE = "#ffffff"
+BACKGROUND = "#111827"
+INK = WHITE
 INK_SOFT = "#3d4353"
-LABEL = "#2b2f3b"
-VALUE = "#8a3b12"
-HOVER = "#d84315"
-MUTED = "#8a7a5c"
-WARN = "#b71c1c"
-TEXT = "#fff4df"
+LABEL = WHITE
+VALUE = WHITE
+HOVER = WHITE
+MUTED = WHITE
+WARN = WHITE
+TEXT = WHITE
 ACCENT = "#35d0e6"
 SAND = "#fdbf66"
 NEUTRAL_RIM = "#f6e7c8"
 
-# Translucent panel drawn behind the menus (same blue as normal zones).
-PANEL = "#52b8f2"
-PANEL_ALPHA = 0.4
+# Opaque dark panels used by every menu.
+PANEL = BACKGROUND
+PANEL_ALPHA = 1.0
 
 ZONE_FILL: dict[str, str] = {
     "normal": "#52b8f2",

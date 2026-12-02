@@ -12,7 +12,7 @@ from viewer_layout import Rect, fit_size
 from viewer_screens_base import Screen, ScreenHost
 from viewer_shapes import clean, label, panel, tint
 from viewer_ui_controls import Selector, TextButton
-from ursina import Entity
+from ursina import Entity, destroy
 
 CARD_WIDTH = 0.58
 CARD_HEIGHT = 0.90
@@ -21,6 +21,7 @@ MAX_ERROR_CHARS = 50
 SPRITE_Y = -0.175
 # The map preview is rebuilt only after the arrows stay still this long.
 PREVIEW_DELAY = 0.15
+MAP_POLL_INTERVAL = 0.25
 
 
 class MenuScreen(Screen):
@@ -38,6 +39,8 @@ class MenuScreen(Screen):
         self._clock = 0.0
         self._due: float | None = None
         self._due_animate = False
+        self._map_poll_elapsed = 0.0
+        self._map_signature = self._selected_map_signature()
 
     def build(self, aspect: float) -> None:
         """Draw the texts, the selectors and the map preview."""
@@ -45,6 +48,7 @@ class MenuScreen(Screen):
         self._preview = None
         self._map_error = None
         self._due = None
+        self._map_poll_elapsed = 0.0
         scale = CARD_SCALE * min(1.0, max(0.78, aspect / 1.5))
         cx = -aspect / 2 + 0.04 + CARD_WIDTH * scale / 2
         card = Entity(parent=self.root, position=(cx, 0, 0),
@@ -75,8 +79,12 @@ class MenuScreen(Screen):
         self._intro = False
 
     def update(self, dt: float) -> None:
-        """Make the sample drone float, and advance the preview."""
+        """Animate the preview and poll the selected map file."""
         self._clock += dt
+        self._map_poll_elapsed += dt
+        if self._map_poll_elapsed >= MAP_POLL_INTERVAL:
+            self._map_poll_elapsed = 0.0
+            self._check_map_update()
         if self._sprite is not None:
             lift = hover(self._clock, 0.0, 0.006) + 0.006
             self._sprite.apply(0, SPRITE_Y, True, lift=lift)
@@ -90,23 +98,50 @@ class MenuScreen(Screen):
             self._due -= dt
             if self._due <= 0:
                 self._due = None
-                self._draw_preview(self.host.session.entry,
-                                   self._due_animate)
+                self._reload_map_catalog(self._due_animate)
         if self._preview is not None:
             self._preview.update(dt)
 
     def on_key(self, key: str) -> None:
-        """Arrow keys browse, enter plays."""
+        """Browse maps and skins, play the selection, or quit."""
         actions = {
             "left arrow": lambda: self._browse_map(-1),
             "right arrow": lambda: self._browse_map(1),
             "up arrow": lambda: self._browse_skin(-1),
             "down arrow": lambda: self._browse_skin(1),
             "enter": self._start,
+            "escape": self.host.quit,
         }
         action = actions.get(key)
         if action is not None:
             action()
+
+    def _selected_map_signature(
+        self,
+    ) -> tuple[str, int | None, int | None] | None:
+        """Return a file signature for the selected map, if one exists."""
+        entry = self.host.session.entry
+        if entry is None:
+            return None
+        try:
+            stat = entry.path.stat()
+        except OSError:
+            return str(entry.path), None, None
+        return str(entry.path), stat.st_mtime_ns, stat.st_size
+
+    def _check_map_update(self) -> None:
+        """Reload the selected map when its file changes on disk."""
+        signature = self._selected_map_signature()
+        if signature == self._map_signature or self._due is not None:
+            return
+        self._reload_map_catalog()
+
+    def _reload_map_catalog(self, animate: bool = True) -> None:
+        """Reparse map files and refresh the selected preview."""
+        self.host.reload_maps()
+        self._message = ""
+        self._map_signature = self._selected_map_signature()
+        self._refresh(animate)
 
     def _browse_map(self, delta: int) -> None:
         """Select another map (the preview is rebuilt after a pause)."""
@@ -155,9 +190,9 @@ class MenuScreen(Screen):
         self._draw_preview(entry, animate)
 
     def _show_error_overlay(self, entry: MapEntry | None) -> None:
-        """Show the selected map's parsing or simulation error in its preview."""
+        """Show a parsing or simulation error in the selected map preview."""
         if self._map_error is not None:
-            self._map_error.destroy()
+            destroy(self._map_error)
             self._map_error = None
         if self._message:
             title = "ERROR"
@@ -194,7 +229,8 @@ class MenuScreen(Screen):
                       animate: bool) -> None:
         """Draw the selected map WITHOUT drones (zones pop in)."""
         self._clear_preview()
-        if entry is not None and entry.data is not None:
+        if (not self._message and entry is not None
+                and entry.data is not None):
             self._preview = NetworkView(self.root, entry.data, self._area,
                                         intro=animate)
 
@@ -207,6 +243,6 @@ class MenuScreen(Screen):
             result = SimulationAdapter().run(str(entry.path))
         except (OSError, ValueError) as error:
             self._message = f"ERROR: {error}"[:MAX_ERROR_CHARS + 20]
-            self._show_error_overlay(entry)
+            self._refresh(False)
             return
         self.host.open_simulation(result)
