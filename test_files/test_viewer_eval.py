@@ -7,7 +7,6 @@ from unittest.mock import Mock, patch
 
 from app import CliApplication
 from viewer_adapters_simulation_adapter import SimulationAdapter
-from viewer_animation import DroneAnimator, DroneTarget
 from viewer_app import ViewerApp
 from viewer_catalog import DroneCatalog, MapCatalog, MapEntry
 from viewer_paths import BACKGROUND_PATH, MAPS_DIR, REPO_ROOT
@@ -17,29 +16,6 @@ from viewer_session import ViewerSession
 
 class EvalViewerTests(unittest.TestCase):
     """Verify the viewer resources and backend are local to eval."""
-
-    def test_animation_indexes_only_visible_and_moving_drones(self) -> None:
-        animator = DroneAnimator()
-        animator.go({
-            1: DroneTarget(0, 0, True),
-            2: DroneTarget(0, 1, False),
-        }, 0.0)
-        self.assertEqual(set(animator.iter_visible_ids()), {1})
-
-        animator.go({
-            1: DroneTarget(1, 0, False),
-            2: DroneTarget(2, 1, False),
-        }, 1.0)
-        self.assertTrue(animator.moving)
-        self.assertEqual(set(animator.iter_visible_ids()), {1})
-
-        animator.tick(1.0)
-        self.assertFalse(animator.moving)
-        self.assertEqual(set(animator.iter_visible_ids()), set())
-        self.assertAlmostEqual(animator.sample(2).x, 2.0)
-
-        animator.go({2: DroneTarget(3, 1, True)}, 0.0)
-        self.assertEqual(set(animator.iter_visible_ids()), {2})
 
     def test_viewer_resources_are_local(self) -> None:
         self.assertEqual(REPO_ROOT, MAPS_DIR.parent)

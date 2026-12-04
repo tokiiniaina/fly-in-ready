@@ -1,0 +1,10 @@
+# Ma carte de test
+
+nb_drones: 4
+
+start_hub: start 0 0
+end_hub: goal 6 0
+
+# Une zone intermédiaire
+hub: a 1 0 # zone A
+hub: b 2 0

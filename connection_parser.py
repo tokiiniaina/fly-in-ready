@@ -2,14 +2,18 @@
 
 import re
 
-from parse_error import ParseError
 from connection import Connection
+from metadata_parser import MetadataParser
+from parse_error import ParseError
 
 
 class ConnectionParser:
     """Parse 'connection: <zone1>-<zone2> [max_link_capacity=N]'."""
 
     PATTERN = re.compile(r"connection:\s*([^\s\-]+)-([^\s\-]+)(?:\s+(.*))?")
+
+    def __init__(self) -> None:
+        self._metadata = MetadataParser()
 
     def parse(self, line: str, line_number: int) -> Connection:
         """Parse a connection declaration and return its data."""
@@ -28,24 +32,11 @@ class ConnectionParser:
         return Connection(zone1, zone2, capacity)
 
     def _read_capacity(self, block: str, line_number: int) -> int:
-        """Read max_link_capacity from a '[...]' metadata block."""
-        if not (block.startswith("[") and block.endswith("]")):
-            raise ParseError(line_number, "invalid metadata block")
-        text = block[1:-1].strip()
-
-        keys = re.findall(r"([a-z_]+)\s*=", text)
-        if len(keys) != len(set(keys)):
-            raise ParseError(line_number, "duplicate connection metadata")
-        unknown = [key for key in keys if key != "max_link_capacity"]
-        if unknown:
-            raise ParseError(
-                line_number, f"unknown connection metadata '{unknown[0]}'")
-
-        match = re.fullmatch(r"max_link_capacity=([^\s=\[\]]+)", text)
-        if match is None:
-            raise ParseError(line_number, "invalid connection metadata")
-
-        value = match.group(1)
+        """Read and validate max_link_capacity from a metadata block."""
+        metadata = self._metadata.parse(
+            block, {"max_link_capacity"}, line_number
+        )
+        value = metadata["max_link_capacity"]
         if not value.isascii() or not value.isdigit():
             raise ParseError(
                 line_number, "max_link_capacity must be a positive integer")

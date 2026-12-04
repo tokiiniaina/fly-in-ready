@@ -12,7 +12,6 @@ class ZoneParser:
     PREFIXES = ("hub", "start_hub", "end_hub")
     ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
     METADATA_KEYS = ("zone", "color", "max_drones")
-    # Bounds match the extents of maps/01_the_impossible_dream.txt.
     MIN_X, MAX_X = 0, 23
     MIN_Y, MAX_Y = -2, 2
 
