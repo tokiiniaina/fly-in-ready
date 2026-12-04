@@ -8,10 +8,6 @@ from graph import Graph, LinkKey
 from map_data import MapData
 from zone import ENTRY_COST
 
-MAX_TURNS = 10000
-UNLIMITED = 10 ** 9
-
-
 @dataclass
 class Drone:
     """One drone: its zone, and (origin, destination) while it flies."""
@@ -23,6 +19,9 @@ class Drone:
 
 class Simulator:
     """Plays the simulation and returns one text line per turn."""
+
+    MAX_TURNS = 10000
+    UNLIMITED = 10 ** 9
 
     def __init__(self, data: MapData) -> None:
         """Prepare drones, distances and lookup tables."""
@@ -36,10 +35,9 @@ class Simulator:
         self._drones = [
             Drone(i, self._start) for i in range(1, data.nb_drones + 1)
         ]
-        # Free slots per zone (a drone flying to a zone already holds one).
         self._room = {n: z.max_drones for n, z in data.zones.items()}
-        self._room[self._start] = UNLIMITED
-        self._room[self._end] = UNLIMITED
+        self._room[self._start] = self.UNLIMITED
+        self._room[self._end] = self.UNLIMITED
 
     def run(self) -> list[str]:
         """Simulate until every drone is delivered."""
@@ -48,7 +46,7 @@ class Simulator:
 
         lines: list[str] = []
         while any(d.zone != self._end for d in self._drones):
-            if len(lines) >= MAX_TURNS:
+            if len(lines) >= self.MAX_TURNS:
                 raise ValueError("simulation does not finish")
             lines.append(" ".join(self._play_turn()))
         return lines
@@ -56,7 +54,7 @@ class Simulator:
     def _distance(self, zone: str) -> int:
         """Distance to the end, or a huge number if unreachable."""
         distance = self._dist.to_end(zone)
-        return UNLIMITED if distance is None else distance
+        return self.UNLIMITED if distance is None else distance
 
     def _play_turn(self) -> list[str]:
         """Play one turn: landings first, then the closest drones."""
@@ -121,7 +119,7 @@ class Simulator:
     def _room_max(self, zone: str) -> int:
         """Total capacity of a zone (unlimited for start and end)."""
         if zone in (self._start, self._end):
-            return UNLIMITED
+            return self.UNLIMITED
         return self._data.zones[zone].max_drones
 
     def _move(self, drone: Drone, dst: str, links: Counter[LinkKey]) -> str:
