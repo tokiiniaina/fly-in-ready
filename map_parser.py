@@ -17,8 +17,6 @@ class MapParser:
     ZONE_PREFIXES = ("hub", "start_hub", "end_hub")
     ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
     ZONE_METADATA = {"zone", "color", "max_drones"}
-    MIN_X, MAX_X = 0, 23
-    MIN_Y, MAX_Y = -2, 2
     CONNECTION_PATTERN = re.compile(
         r"connection:\s*([^\s\-]+)-([^\s\-]+)(?:\s+(.*))?")
     METADATA_ITEM = re.compile(r"[a-z_]+=[^\s=\[\]]+")
@@ -195,18 +193,7 @@ class MapParser:
         """Read the two integer coordinates of a zone."""
         if any(re.fullmatch(r"[+-]?[0-9]+", v) is None for v in values):
             raise ParseError(line_number, "coordinates must be integers")
-        x, y = int(values[0]), int(values[1])
-        if not (
-            self.MIN_X <= x <= self.MAX_X
-            and self.MIN_Y <= y <= self.MAX_Y
-        ):
-            raise ParseError(
-                line_number,
-                f"coordinates must be within "
-                f"x={self.MIN_X}..{self.MAX_X} and "
-                f"y={self.MIN_Y}..{self.MAX_Y}",
-            )
-        return x, y
+        return int(values[0]), int(values[1])
 
     def _check_zone_overlap(
         self,
