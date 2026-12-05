@@ -1,379 +1,158 @@
 """Validate a simulator output independently from the simulator."""
 
+import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from graph import Graph
 from map_data import MapData
+
+Link = frozenset[str]
 
 
 @dataclass
 class DroneState:
-    """Store the current state of one drone."""
+    """Zone of a drone, and (origin, target) while it flies."""
 
-    zone: str | None
-    flying_from: str | None = None
-    flying_to: str | None = None
-
-
-@dataclass
-class TurnUsage:
-    """Track link use and zone movement during one turn."""
-
-    link_usage: Counter[tuple[str, str]] = field(default_factory=Counter)
-    departures: Counter[str] = field(default_factory=Counter)
-    arrivals: Counter[str] = field(default_factory=Counter)
+    zone: str
+    flight: tuple[str, str] | None = None
 
 
 class OutputChecker:
     """Replay output lines and check every map constraint."""
 
     def __init__(self, data: MapData) -> None:
-        """Prepare the map indexes and the initial drone states."""
+        """Index the links and put every drone in the start zone."""
         if data.start_hub is None or data.end_hub is None:
             raise ValueError("the map needs a start_hub and an end_hub")
-
-        self._data = data
+        self._zones = data.zones
         self._start = data.start_hub
         self._end = data.end_hub
-        self._states = {
-            drone_id: DroneState(zone=self._start)
-            for drone_id in range(1, data.nb_drones + 1)
+        self._capacity: dict[Link, int] = {
+            frozenset((c.zone1, c.zone2)): c.max_link_capacity
+            for c in data.connections
         }
-        self._neighbors: dict[str, set[str]] = {
-            name: set() for name in data.zones
+        self._drones = {
+            number: DroneState(self._start)
+            for number in range(1, data.nb_drones + 1)
         }
-        self._link_capacities: dict[tuple[str, str], int] = {}
-
-        for connection in data.connections:
-            key = Graph.key(connection.zone1, connection.zone2)
-            self._neighbors[connection.zone1].add(connection.zone2)
-            self._neighbors[connection.zone2].add(connection.zone1)
-            self._link_capacities[key] = connection.max_link_capacity
 
     def check(self, lines: list[str]) -> None:
         """Replay all lines and raise ValueError for an invalid output."""
         for turn, line in enumerate(lines, start=1):
-            if all(
-                state.zone == self._end
-                for state in self._states.values()
-            ):
+            try:
+                self._check_turn(line)
+            except ValueError as error:
+                raise ValueError(f"turn {turn}: {error}") from None
+
+        for number, drone in self._drones.items():
+            if drone.zone != self._end:
                 raise ValueError(
-                    f"turn {turn}: simulation continues after all drones "
-                    "were delivered"
-                )
+                    f"after turn {len(lines)}: D{number} was not delivered")
 
-            self._check_turn(turn, line)
+    def _check_turn(self, line: str) -> None:
+        """Apply one line to the drones, then check the capacities."""
+        if all(d.zone == self._end for d in self._drones.values()):
+            raise ValueError("simulation continues after delivery")
 
-        self._check_delivery(len(lines))
+        moves = self._parse(line)
+        links: Counter[Link] = Counter()
 
-    def _check_turn(self, turn: int, line: str) -> None:
-        """Validate one turn and update all drone states."""
-        moves = self._parse_line(turn, line)
-        zone_occupancy = self._current_occupancy()
-        usage = TurnUsage()
-        next_states: dict[int, DroneState] = {}
-        for drone_id, state in self._states.items():
-            next_states[drone_id] = DroneState(
-                zone=state.zone,
-                flying_from=state.flying_from,
-                flying_to=state.flying_to,
-            )
-
-        for drone_id, destination in moves.items():
-            state = self._states[drone_id]
-            next_state = next_states[drone_id]
-
-            if state.zone == self._end:
-                raise ValueError(
-                    f"turn {turn}: D{drone_id} moves after delivery"
-                )
-
-            if state.flying_to is not None:
-                self._check_landing(
-                    turn,
-                    drone_id,
-                    state,
-                    destination,
-                    next_state,
-                    usage,
-                )
+        for number, drone in self._drones.items():
+            token = moves.get(number)
+            if drone.flight is not None:
+                self._land(number, drone, token, links)
+            elif token is None:
                 continue
+            elif drone.zone == self._end:
+                raise ValueError(f"D{number} moves after delivery")
+            elif "-" in token:
+                self._take_off(number, drone, token, links)
+            else:
+                self._walk(number, drone, token, links)
 
-            if state.zone is None:
-                raise ValueError(
-                    f"turn {turn}: D{drone_id} has no valid position"
-                )
+        self._check_capacities(links)
 
-            self._check_departure(
-                turn,
-                drone_id,
-                state,
-                destination,
-                next_state,
-                usage,
-            )
-
-        self._check_waiting_drones(turn, moves, next_states)
-        self._check_zone_capacities(turn, zone_occupancy, usage)
-        self._check_link_capacities(turn, usage)
-        self._states = next_states
-
-    def _parse_line(self, turn: int, line: str) -> dict[int, str]:
-        """Parse one output line into drone ids and destination tokens."""
+    def _parse(self, line: str) -> dict[int, str]:
+        """Read 'D<id>-<destination>' tokens into {id: destination}."""
         moves: dict[int, str] = {}
-
         for token in line.split():
-            if not token.startswith("D") or "-" not in token:
-                raise ValueError(
-                    f"turn {turn}: invalid movement '{token}'"
-                )
-
-            drone_text, destination = token[1:].split("-", 1)
-
-            if not drone_text.isdigit() or not destination:
-                raise ValueError(
-                    f"turn {turn}: invalid movement '{token}'"
-                )
-
-            drone_id = int(drone_text)
-
-            if drone_id not in self._states:
-                raise ValueError(
-                    f"turn {turn}: unknown drone D{drone_id}"
-                )
-            if drone_id in moves:
-                raise ValueError(
-                    f"turn {turn}: D{drone_id} moves twice"
-                )
-
-            moves[drone_id] = destination
-
+            match = re.fullmatch(r"D([0-9]+)-(.+)", token)
+            if match is None:
+                raise ValueError(f"invalid movement '{token}'")
+            number = int(match[1])
+            if number not in self._drones:
+                raise ValueError(f"unknown drone D{number}")
+            if number in moves:
+                raise ValueError(f"D{number} moves twice")
+            moves[number] = match[2]
         return moves
 
-    def _check_landing(
-        self,
-        turn: int,
-        drone_id: int,
-        state: DroneState,
-        destination: str,
-        next_state: DroneState,
-        usage: TurnUsage,
-    ) -> None:
-        """Validate the mandatory second turn of a restricted flight."""
-        if destination != state.flying_to:
+    def _hop(
+        self, number: int, source: str, target: str, links: Counter[Link],
+    ) -> str:
+        """Check one hop, count its link and return the target zone type."""
+        link = frozenset((source, target))
+        if link not in self._capacity:
             raise ValueError(
-                f"turn {turn}: D{drone_id} must land in "
-                f"'{state.flying_to}'"
-            )
+                f"D{number} cannot go from '{source}' to '{target}'")
+        if self._zones[target].zone_type == "blocked":
+            raise ValueError(f"D{number} enters blocked zone '{target}'")
+        links[link] += 1
+        return self._zones[target].zone_type
 
-        assert state.flying_from is not None
-        assert state.flying_to is not None
-        key = Graph.key(state.flying_from, state.flying_to)
-        usage.link_usage[key] += 1
-        usage.arrivals[state.flying_to] += 1
-
-        next_state.zone = state.flying_to
-        next_state.flying_from = None
-        next_state.flying_to = None
-
-    def _check_departure(
-        self,
-        turn: int,
-        drone_id: int,
-        state: DroneState,
-        destination: str,
-        next_state: DroneState,
-        usage: TurnUsage,
+    def _walk(
+        self, number: int, drone: DroneState, target: str,
+        links: Counter[Link],
     ) -> None:
-        """Validate an ordinary move or a restricted-zone takeoff."""
-        if "-" in destination:
-            self._check_restricted_departure(
-                turn,
-                drone_id,
-                state,
-                destination,
-                next_state,
-                usage,
-            )
-            return
+        """Ordinary move: one turn, never into a restricted zone."""
+        if self._hop(number, drone.zone, target, links) == "restricted":
+            raise ValueError(
+                f"D{number} must use '{drone.zone}-{target}' "
+                f"to enter restricted zone '{target}'")
+        drone.zone = target
 
-        self._check_normal_departure(
-            turn,
-            drone_id,
-            state,
-            destination,
-            next_state,
-            usage,
+    def _take_off(
+        self, number: int, drone: DroneState, token: str,
+        links: Counter[Link],
+    ) -> None:
+        """First turn of a flight: the token is '<zone1>-<zone2>'."""
+        ends = token.split("-")
+        if len(ends) != 2 or drone.zone not in ends:
+            raise ValueError(
+                f"D{number} cannot use '{token}' from '{drone.zone}'")
+        target = ends[1] if ends[0] == drone.zone else ends[0]
+        if self._hop(number, drone.zone, target, links) != "restricted":
+            raise ValueError(
+                f"D{number}: only restricted zones use a flight token")
+        drone.flight = (drone.zone, target)
+
+    def _land(
+        self, number: int, drone: DroneState, token: str | None,
+        links: Counter[Link],
+    ) -> None:
+        """Second turn of a flight: the drone must land, no waiting."""
+        assert drone.flight is not None
+        target = drone.flight[1]
+        if token != target:
+            raise ValueError(f"D{number} must land in '{target}'")
+        links[frozenset(drone.flight)] += 1
+        drone.zone, drone.flight = target, None
+
+    def _check_capacities(self, links: Counter[Link]) -> None:
+        """Check zone and link capacities after the turn."""
+        in_zone = Counter(
+            d.zone for d in self._drones.values() if d.flight is None
         )
-
-    def _check_normal_departure(
-        self,
-        turn: int,
-        drone_id: int,
-        state: DroneState,
-        target: str,
-        next_state: DroneState,
-        usage: TurnUsage,
-    ) -> None:
-        """Validate a direct move that does not use a flight token."""
-        assert state.zone is not None
-        source = state.zone
-        self._check_connection(turn, drone_id, source, target)
-
-        key = Graph.key(source, target)
-        usage.link_usage[key] += 1
-        usage.departures[source] += 1
-
-        target_zone = self._data.zones[target]
-        if target_zone.zone_type == "restricted":
-            raise ValueError(
-                f"turn {turn}: restricted move must include "
-                f"'{source}-{target}'"
-            )
-
-        usage.arrivals[target] += 1
-        next_state.zone = target
-
-    def _check_restricted_departure(
-        self,
-        turn: int,
-        drone_id: int,
-        state: DroneState,
-        flight_token: str,
-        next_state: DroneState,
-        usage: TurnUsage,
-    ) -> None:
-        """Validate the flight token used to enter a restricted zone."""
-        assert state.zone is not None
-        parts = flight_token.split("-")
-        if len(parts) != 2:
-            raise ValueError(
-                f"turn {turn}: invalid restricted move "
-                f"'D{drone_id}-{flight_token}'"
-            )
-        if state.zone not in parts:
-            raise ValueError(
-                f"turn {turn}: D{drone_id} is not in "
-                f"'{parts[0]}' nor '{parts[1]}'"
-            )
-
-        source = state.zone
-        if parts[0] == source:
-            target = parts[1]
-        else:
-            target = parts[0]
-
-        self._check_connection(turn, drone_id, source, target)
-        target_zone = self._data.zones[target]
-        if target_zone.zone_type != "restricted":
-            raise ValueError(
-                f"turn {turn}: only restricted zones use a flight token"
-            )
-
-        key = Graph.key(source, target)
-        usage.link_usage[key] += 1
-        usage.departures[source] += 1
-
-        next_state.zone = None
-        next_state.flying_from = source
-        next_state.flying_to = target
-
-    def _check_connection(
-        self,
-        turn: int,
-        drone_id: int,
-        source: str,
-        target: str,
-    ) -> None:
-        """Check that a movement uses a valid, enterable zone."""
-        if source not in self._data.zones:
-            raise ValueError(
-                f"turn {turn}: D{drone_id} leaves unknown zone '{source}'"
-            )
-        if target not in self._data.zones:
-            raise ValueError(
-                f"turn {turn}: D{drone_id} enters unknown zone '{target}'"
-            )
-        if target not in self._neighbors[source]:
-            raise ValueError(
-                f"turn {turn}: '{source}' and '{target}' are not connected"
-            )
-        if self._data.zones[target].zone_type == "blocked":
-            raise ValueError(
-                f"turn {turn}: D{drone_id} enters blocked zone '{target}'"
-            )
-
-    def _check_waiting_drones(
-        self,
-        turn: int,
-        moves: dict[int, str],
-        next_states: dict[int, DroneState],
-    ) -> None:
-        """Keep waiting drones in zones and reject transit waiting."""
-        for drone_id, state in self._states.items():
-            if drone_id in moves:
-                continue
-            if state.flying_to is not None:
+        for zone, count in in_zone.items():
+            limit = self._zones[zone].max_drones
+            if zone not in (self._start, self._end) and count > limit:
                 raise ValueError(
-                    f"turn {turn}: D{drone_id} must land in "
-                    f"'{state.flying_to}'"
-                )
-            if state.zone is None:
+                    f"zone '{zone}' contains {count} drones, "
+                    f"maximum is {limit}")
+
+        for link, count in links.items():
+            if count > self._capacity[link]:
+                name = "-".join(sorted(link))
                 raise ValueError(
-                    f"turn {turn}: D{drone_id} is waiting in transit"
-                )
-            next_states[drone_id].zone = state.zone
-
-    def _current_occupancy(self) -> Counter[str]:
-        """Count drones currently inside limited zones."""
-        occupancy: Counter[str] = Counter()
-        for state in self._states.values():
-            if state.zone is None or state.zone in (self._start, self._end):
-                continue
-            occupancy[state.zone] += 1
-        return occupancy
-
-    def _check_zone_capacities(
-        self,
-        turn: int,
-        occupancy: Counter[str],
-        usage: TurnUsage,
-    ) -> None:
-        """Check zone capacity after departures and arrivals."""
-        for name, zone in self._data.zones.items():
-            if name in (self._start, self._end):
-                continue
-
-            final_count = (
-                occupancy[name] - usage.departures[name] + usage.arrivals[name]
-            )
-            if final_count > zone.max_drones:
-                raise ValueError(
-                    f"turn {turn}: zone '{name}' contains "
-                    f"{final_count} drones, maximum is {zone.max_drones}"
-                )
-
-    def _check_link_capacities(
-        self,
-        turn: int,
-        usage: TurnUsage,
-    ) -> None:
-        """Check shared link capacities for both movement directions."""
-        for link, count in usage.link_usage.items():
-            capacity = self._link_capacities[link]
-            if count > capacity:
-                endpoints = "-".join(link)
-                raise ValueError(
-                    f"turn {turn}: link '{endpoints}' carries "
-                    f"{count} drones, maximum is {capacity}"
-                )
-
-    def _check_delivery(self, turns: int) -> None:
-        """Ensure that every drone reached the end zone."""
-        for drone_id, state in self._states.items():
-            if state.zone != self._end:
-                raise ValueError(
-                    f"after turn {turns}: D{drone_id} was not delivered"
-
-                )
+                    f"link '{name}' carries {count} drones, "
+                    f"maximum is {self._capacity[link]}")

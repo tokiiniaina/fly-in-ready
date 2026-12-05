@@ -4,12 +4,11 @@ import heapq
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 
-from distances import DistanceMap
 from graph import Graph, LinkKey
 from map_data import MapData
 from zone import ENTRY_COST
 
-State = tuple[str, int]  # (zone, turn): where a drone is after that turn
+State = tuple[str, int]
 
 
 class Simulator:
@@ -18,19 +17,19 @@ class Simulator:
     UNLIMITED = 10 ** 9
 
     def __init__(self, data: MapData) -> None:
-        """Prepare the graph, the distances and empty reservations."""
+        """Prepare the graph, the reachable zones and empty reservations."""
         assert data.start_hub is not None and data.end_hub is not None
         self._data = data
         self._start = data.start_hub
         self._end = data.end_hub
         self._graph = Graph(data)
-        self._dist = DistanceMap(data, self._graph)
+        self._reachable = self._graph.reachable_from(self._end)
         self._zone_use: Counter[State] = Counter()
         self._link_use: Counter[tuple[LinkKey, int]] = Counter()
 
     def run(self) -> list[str]:
         """Return one text line per turn."""
-        if self._dist.to_end(self._start) is None:
+        if self._start not in self._reachable:
             raise ValueError("the end zone cannot be reached")
 
         turns: defaultdict[int, list[str]] = defaultdict(list)
@@ -82,7 +81,7 @@ class Simulator:
             yield (zone, turn + 1), int(zone != self._start)
 
         for nxt in self._graph.neighbors(zone):
-            if self._dist.to_end(nxt) is None:
+            if nxt not in self._reachable:
                 continue
             kind = self._data.zones[nxt].zone_type
             arrival = turn + ENTRY_COST[kind]
