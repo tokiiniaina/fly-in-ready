@@ -1,137 +1,126 @@
-"""Turn-by-turn simulation: every drone moves closer to the end."""
+"""Plan each drone on the earliest free path, then print the turns."""
 
-from collections import Counter
-from dataclasses import dataclass
+import heapq
+from collections import Counter, defaultdict
+from collections.abc import Iterator
 
 from distances import DistanceMap
 from graph import Graph, LinkKey
 from map_data import MapData
 from zone import ENTRY_COST
 
-@dataclass
-class Drone:
-    """One drone: its zone, and (origin, destination) while it flies."""
-
-    drone_id: int
-    zone: str
-    flight: tuple[str, str] | None = None
+State = tuple[str, int]  # (zone, turn): where a drone is after that turn
 
 
 class Simulator:
-    """Plays the simulation and returns one text line per turn."""
+    """Plan the drones one by one, each on the earliest path left free."""
 
-    MAX_TURNS = 10000
     UNLIMITED = 10 ** 9
 
     def __init__(self, data: MapData) -> None:
-        """Prepare drones, distances and lookup tables."""
+        """Prepare the graph, the distances and empty reservations."""
         assert data.start_hub is not None and data.end_hub is not None
-
         self._data = data
-        self._start: str = data.start_hub
-        self._end: str = data.end_hub
+        self._start = data.start_hub
+        self._end = data.end_hub
         self._graph = Graph(data)
         self._dist = DistanceMap(data, self._graph)
-        self._drones = [
-            Drone(i, self._start) for i in range(1, data.nb_drones + 1)
-        ]
-        self._room = {n: z.max_drones for n, z in data.zones.items()}
-        self._room[self._start] = self.UNLIMITED
-        self._room[self._end] = self.UNLIMITED
+        self._zone_use: Counter[State] = Counter()
+        self._link_use: Counter[tuple[LinkKey, int]] = Counter()
 
     def run(self) -> list[str]:
-        """Simulate until every drone is delivered."""
+        """Return one text line per turn."""
         if self._dist.to_end(self._start) is None:
             raise ValueError("the end zone cannot be reached")
 
-        lines: list[str] = []
-        while any(d.zone != self._end for d in self._drones):
-            if len(lines) >= self.MAX_TURNS:
-                raise ValueError("simulation does not finish")
-            lines.append(" ".join(self._play_turn()))
-        return lines
+        turns: defaultdict[int, list[str]] = defaultdict(list)
+        for drone_id in range(1, self._data.nb_drones + 1):
+            path = self._plan()
+            self._reserve(path)
+            for turn, move in self._moves(path):
+                turns[turn].append(f"D{drone_id}-{move}")
+        return [" ".join(turns[t]) for t in range(1, max(turns) + 1)]
 
-    def _distance(self, zone: str) -> int:
-        """Distance to the end, or a huge number if unreachable."""
-        distance = self._dist.to_end(zone)
-        return self.UNLIMITED if distance is None else distance
+    def _plan(self) -> list[State]:
+        """Find the earliest path of one drone (Dijkstra on zone, turn)."""
+        cost = {(self._start, 0): 0}
+        parent: dict[State, State] = {}
+        queue = [(0, 0, self._start)]  # (turn, penalty, zone)
 
-    def _play_turn(self) -> list[str]:
-        """Play one turn: landings first, then the closest drones."""
-        links: Counter[LinkKey] = Counter()
-        waiting = sorted(
-            (d for d in self._drones
-             if d.flight is None and d.zone != self._end),
-            key=lambda d: (self._distance(d.zone), d.drone_id),
-        )
-        moves = [self._land(d, links) for d in self._drones if d.flight]
+        while queue:
+            turn, penalty, zone = heapq.heappop(queue)
+            if penalty > cost[(zone, turn)]:
+                continue
+            if zone == self._end:
+                return self._trace(parent, (zone, turn))
 
-        for drone in waiting:
-            target = self._choose(drone, links)
-            if target is not None:
-                moves.append(self._move(drone, target, links))
-        return moves
+            for state, extra in self._options(zone, turn):
+                new = penalty + extra
+                if new < cost.get(state, self.UNLIMITED):
+                    cost[state] = new
+                    parent[state] = (zone, turn)
+                    heapq.heappush(queue, (state[1], new, state[0]))
 
-    def _land(self, drone: Drone, links: Counter[LinkKey]) -> str:
-        """End a flight to a restricted zone (it still uses the link)."""
-        assert drone.flight is not None
-        links[Graph.key(*drone.flight)] += 1
-        drone.zone = drone.flight[1]
-        drone.flight = None
-        return f"D{drone.drone_id}-{drone.zone}"
+        raise ValueError("the end zone cannot be reached")
 
-    def _choose(self, drone: Drone, links: Counter[LinkKey]) -> str | None:
-        """Best neighbor that is closer to the end and has room."""
-        here = self._distance(drone.zone)
-        options = [
-            nxt for nxt in self._graph.neighbors(drone.zone)
-            if self._distance(nxt) < here
-            and self._room[nxt] > 0
-            and self._link_is_free(drone.zone, nxt, links)
-        ]
-        return min(
-            options,
-            key=lambda nxt: self._rank(drone.zone, nxt),
-            default=None,
-        )
+    @staticmethod
+    def _trace(parent: dict[State, State], state: State) -> list[State]:
+        """Walk back from the end state to the start state."""
+        path = [state]
+        while state in parent:
+            state = parent[state]
+            path.append(state)
+        return path[::-1]
+
+    def _options(self, zone: str, turn: int) -> Iterator[tuple[State, int]]:
+        """Yield each state reachable from here, with its penalty.
+
+        Waiting outside the start costs 1 (it blocks other drones).
+        Entering a zone costs 1, unless it is a priority zone.
+        """
+        if self._has_room(zone, turn + 1):
+            yield (zone, turn + 1), int(zone != self._start)
+
+        for nxt in self._graph.neighbors(zone):
+            if self._dist.to_end(nxt) is None:
+                continue
+            kind = self._data.zones[nxt].zone_type
+            arrival = turn + ENTRY_COST[kind]
+            if (self._link_is_free(zone, nxt, turn + 1, arrival)
+                    and self._has_room(nxt, arrival)):
+                yield (nxt, arrival), int(kind != "priority")
+
+    def _has_room(self, zone: str, turn: int) -> bool:
+        """Check that the zone is not full after this turn."""
+        if zone in (self._start, self._end):
+            return True
+        return self._zone_use[(zone, turn)] < self._data.zones[zone].max_drones
 
     def _link_is_free(
-        self, first: str, second: str, links: Counter[LinkKey],
+        self, first: str, second: str, begin: int, end: int,
     ) -> bool:
-        """Check that the link still has capacity this turn."""
-        link = self._graph.link(first, second)
-        return links[Graph.key(first, second)] < link.max_link_capacity
-
-    def _rank(self, here: str, zone: str) -> tuple[int, bool, int, str]:
-        """Sort key: total cost, priority first, widest passage, then name."""
-        kind = self._data.zones[zone].zone_type
-        width = min(
-            self._graph.link(here, zone).max_link_capacity,
-            self._room_max(zone),
-        )
-        return (
-            ENTRY_COST[kind] + self._distance(zone),
-            kind != "priority",
-            -width,
-            zone,
+        """Check that the link has room on every turn of the crossing."""
+        key = Graph.key(first, second)
+        capacity = self._graph.link(first, second).max_link_capacity
+        return all(
+            self._link_use[(key, turn)] < capacity
+            for turn in range(begin, end + 1)
         )
 
-    def _room_max(self, zone: str) -> int:
-        """Total capacity of a zone (unlimited for start and end)."""
-        if zone in (self._start, self._end):
-            return self.UNLIMITED
-        return self._data.zones[zone].max_drones
+    def _reserve(self, path: list[State]) -> None:
+        """Mark the zones and links used by a planned path."""
+        for (zone, begin), (nxt, end) in zip(path, path[1:]):
+            self._zone_use[(nxt, end)] += 1
+            if nxt != zone:
+                for turn in range(begin + 1, end + 1):
+                    self._link_use[(Graph.key(zone, nxt), turn)] += 1
 
-    def _move(self, drone: Drone, dst: str, links: Counter[LinkKey]) -> str:
-        """Apply a move; a restricted zone starts a two-turn flight."""
-        links[Graph.key(drone.zone, dst)] += 1
-        self._room[drone.zone] += 1
-        self._room[dst] -= 1
-
-        if self._data.zones[dst].zone_type == "restricted":
-            link = self._graph.link(drone.zone, dst)
-            drone.flight = (drone.zone, dst)
-            return f"D{drone.drone_id}-{link.zone1}-{link.zone2}"
-
-        drone.zone = dst
-        return f"D{drone.drone_id}-{dst}"
+    def _moves(self, path: list[State]) -> Iterator[tuple[int, str]]:
+        """Yield (turn, text) for every move of a path (waits are skipped)."""
+        for (zone, begin), (nxt, end) in zip(path, path[1:]):
+            if nxt == zone:
+                continue
+            if end - begin == 2:
+                link = self._graph.link(zone, nxt)
+                yield begin + 1, f"{link.zone1}-{link.zone2}"
+            yield end, nxt

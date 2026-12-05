@@ -22,6 +22,9 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+*.zip
+*.out
+*.pysh
 
 # Editor and operating-system files
 .idea/

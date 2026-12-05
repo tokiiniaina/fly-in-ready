@@ -1,10 +1,10 @@
 # Test map: priority, restricted, blocked, zone capacity, link capacity
 nb_drones: 4
 
-start_hub: start 0 0 [color=green]
+start_hub : start 0 0 [color=green]
 end_hub: goal 6 0 [color=yellow]
 
-hub: a 1 0 [zone=priority color=blue]
+hub: a 1 0 [color=blue zone=priority]
 hub: b 2 0 [max_drones=2 color=cyan]
 hub: c 1 2 [zone=restricted color=red]
 hub: d 3 2 [color=orange]

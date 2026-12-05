@@ -54,7 +54,6 @@ class OutputChecker:
     def check(self, lines: list[str]) -> None:
         """Replay all lines and raise ValueError for an invalid output."""
         for turn, line in enumerate(lines, start=1):
-            # No turns are allowed after all drones have arrived.
             if all(
                 state.zone == self._end
                 for state in self._states.values()

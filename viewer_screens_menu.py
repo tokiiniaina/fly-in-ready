@@ -19,7 +19,6 @@ CARD_HEIGHT = 0.90
 CARD_SCALE = 0.6
 MAX_ERROR_CHARS = 50
 SPRITE_Y = -0.175
-# The map preview is rebuilt only after the arrows stay still this long.
 PREVIEW_DELAY = 0.15
 MAP_POLL_INTERVAL = 0.25
 
