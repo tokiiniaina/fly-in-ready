@@ -13,7 +13,7 @@ from zone import Zone
 class MapParser:
     """Parse a map file into a MapData object."""
 
-    MAX_DRONES = 100
+    MAX_DRONES = 200
     ZONE_PREFIXES = ("hub", "start_hub", "end_hub")
     ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
     ZONE_METADATA = {"zone", "color", "max_drones"}
@@ -157,18 +157,15 @@ class MapParser:
         metadata: dict[str, str] = {}
         if parts[3:]:
             metadata = self._read_metadata(
-                " ".join(parts[3:]), self.ZONE_METADATA, line_number)
-        if prefix != "hub" and any(
-            key not in ("color", "max_drones") for key in metadata
-        ):
-            raise ParseError(
-                line_number,
-                f"only color and max_drones are allowed on '{prefix}'",
-            )
+                " ".join(parts[3:]), self.ZONE_METADATA, line_number,
+                ignore_unknown=prefix != "hub")
 
         zone_type = metadata.get("zone", "normal")
         if zone_type not in self.ZONE_TYPES:
             raise ParseError(line_number, f"invalid zone type '{zone_type}'")
+        if prefix != "hub" and zone_type == "blocked":
+            raise ParseError(
+                line_number, f"'{prefix}' cannot be a blocked zone")
 
         max_drones = 1
         if prefix == "hub" and "max_drones" in metadata:
@@ -261,6 +258,7 @@ class MapParser:
         block: str,
         allowed: set[str],
         line_number: int,
+        ignore_unknown: bool = False,
     ) -> dict[str, str]:
         """Read a '[key=value ...]' block into a dict."""
         if not (block.startswith("[") and block.endswith("]")):
@@ -279,6 +277,7 @@ class MapParser:
             if key in metadata:
                 raise ParseError(line_number, f"duplicate metadata '{key}'")
             if key not in allowed:
-                raise ParseError(line_number, f"unknown metadata '{key}'")
+                if ignore_unknown:
+                    raise ParseError(line_number, f"unknown metadata '{key}'")
             metadata[key] = value
         return metadata
