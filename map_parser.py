@@ -144,8 +144,9 @@ class MapParser:
         prefix, content = line.split(":", 1)
         prefix = prefix.strip()
         parts = content.split()
+        zone_parts = content.split("[", 1)[0].split()
 
-        if len(parts) < 3:
+        if len(zone_parts) < 3:
             raise ParseError(
                 line_number, "expected a name and two coordinates")
         if "-" in parts[0]:
