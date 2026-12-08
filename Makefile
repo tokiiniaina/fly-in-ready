@@ -19,7 +19,7 @@ debug:
 	$(PYTHON) -m pdb fly_in.py $(MAP)
 
 test:
-	$(PYTHON) -m unittest test_backend_eval test_viewer_eval
+	$(PYTHON) -m unittest discover -s test_files -p 'test_*.py'
 	$(PYTHON) fly_in.py $(MAP)
 
 clean:
