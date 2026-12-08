@@ -1,22 +1,18 @@
-# Test map: priority, restricted, blocked, zone capacity, link capacity
-nb_drones: 4
+# greedy_starvation.txt
+nb_drones:                     3
+start_hub: start 0 0
+end_hub: end 10 0
 
-start_hub : start 0 0 [color=green]
-end_hub: goal 6 0 [color=yellow]
+# Chemin ultra rapide (2 tours) mais capacité 1
+hub: A 2 0 [max_drones=1]
 
-hub: a 1 0 [color=blue zone=priority]
-hub: b 2 0 [max_drones=2 color=cyan]
-hub: c 1 2 [zone=restricted color=red]
-hub: d 3 2 [color=orange]
-hub: wall 3 0 [zone=blocked color=gray]
-hub: e 4 0 [color=purple]
+# Chemin plus long (3 tours) mais avec de la place
+hub: B 2 2
+hub: C 4 2
 
-connection: start-a [max_link_capacity=2]
-connection: a-b
-#connection: b-e [max_link_capacity=2]
-connection: e-goal [max_link_capacity=2]
-connection: start-c
-connection: c-d
-connection: d-e
-connection: b-wall
-connection: wall-goal
+connection: start-A
+connection: A-end
+
+connection: start-B
+connection: B-C
+connection: C-end

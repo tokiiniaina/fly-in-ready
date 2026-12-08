@@ -21,7 +21,6 @@ class MapParser:
         r"connection:\s*([^\s\-]+)-([^\s\-]+)(?:\s+(.*))?")
     METADATA_ITEM = re.compile(r"[a-z_]+=[^\s=\[\]]+")
 
-    # ---------- Entry point ----------
 
     def parse(self, file_path: str) -> MapData:
         """Parse the drone count, zones and connections in a map file."""
@@ -84,6 +83,10 @@ class MapParser:
             self._add_connection(data, seen, line, line_number)
 
         else:
+            first_word = line.split()[0]
+            if first_word in (*self.ZONE_PREFIXES, "connection"):
+                raise ParseError(
+                    line_number, f"missing ':' after '{first_word}'")
             raise ParseError(
                 line_number, f"unknown declaration '{line}'")
 
@@ -93,8 +96,6 @@ class MapParser:
             raise ValueError("Missing 'start_hub' declaration")
         if data.end_hub is None:
             raise ValueError("Missing 'end_hub' declaration")
-
-    # ---------- Drone count ----------
 
     def _is_drone_line(self, line: str) -> bool:
         """Recognize the 'nb_drones' key, with optional spaces before ':'."""
@@ -110,8 +111,6 @@ class MapParser:
                 f"number of drones must not exceed {self.MAX_DRONES}",
             )
         return nb_drones
-
-    # ---------- Zones ----------
 
     def _add_zone(self, data: MapData, line: str, line_number: int) -> None:
         """Read a zone line and register it (and start/end markers)."""
@@ -144,7 +143,7 @@ class MapParser:
             raise ParseError(line_number, "invalid zone declaration")
         prefix, content = line.split(":", 1)
         prefix = prefix.strip()
-        parts = content.replace("[", " [", 1).split()
+        parts = content.split()
 
         if len(parts) < 3:
             raise ParseError(
@@ -205,8 +204,6 @@ class MapParser:
                     line_number,
                     f"zone '{zone.name}' overlaps with zone '{existing.name}'",
                 )
-
-    # ---------- Connections ----------
 
     def _add_connection(
         self,
