@@ -62,8 +62,6 @@ class MapParser:
             raise self._error(f"{name} must be a positive integer")
         return int(value)
 
-    # ---------- Lines ----------
-
     @staticmethod
     def _read_lines(file_path: str) -> list[tuple[int, str]]:
         """Read non-empty, comment-free lines with their line numbers."""
@@ -101,8 +99,6 @@ class MapParser:
                 raise self._error(f"missing ':' after '{first_word}'")
             raise self._error(f"unknown declaration '{line}'")
 
-    # ---------- Drone count ----------
-
     @staticmethod
     def _is_drone_line(line: str) -> bool:
         """Recognize the 'nb_drones' key, with optional spaces before ':'."""
@@ -119,8 +115,6 @@ class MapParser:
                 f"number of drones must not exceed {self.MAX_DRONES}")
         self._data.nb_drones = count
 
-    # ---------- Zones ----------
-
     def _add_zone(self, line: str) -> None:
         """Read a zone line and register it (and the start/end marker)."""
         kind, zone = self._read_zone(line)
@@ -132,7 +126,6 @@ class MapParser:
                     f"zone '{zone.name}' overlaps with zone '{other.name}'")
         self._data.zones[zone.name] = zone
         if kind != "hub":
-            # MapData names its markers like the prefixes: start_hub, end_hub.
             if getattr(self._data, kind) is not None:
                 raise self._error(f"duplicate {kind} declaration")
             setattr(self._data, kind, zone.name)
@@ -173,8 +166,6 @@ class MapParser:
                     zone_type, metadata.get("color", "none"), max_drones)
         return prefix, zone
 
-    # ---------- Connections ----------
-
     def _add_connection(self, line: str) -> None:
         """Read a connection line and register it."""
         connection = self._read_connection(line)
@@ -202,8 +193,6 @@ class MapParser:
             capacity = self._positive_int(
                 metadata["max_link_capacity"], "max_link_capacity")
         return Connection(zone1, zone2, capacity)
-
-    # ---------- '[key=value ...]' blocks ----------
 
     def _read_metadata(self, block: str, allowed: set[str]
                        ) -> dict[str, str]:
