@@ -248,8 +248,6 @@ class MapParser:
                 line_number)
         return Connection(zone1, zone2, capacity)
 
-    # ---------- Shared: '[key=value ...]' blocks ----------
-
     def _read_metadata(
         self,
         block: str,
