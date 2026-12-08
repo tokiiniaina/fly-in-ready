@@ -3,22 +3,25 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from app import CliApplication
-from viewer_adapters_simulation_adapter import SimulationAdapter
+from viewer_adapter import SimulationResult
 from viewer_app import ViewerApp
-from viewer_catalog import DroneCatalog, MapCatalog, MapEntry
-from viewer_paths import BACKGROUND_PATH, MAPS_DIR, REPO_ROOT
-from viewer_screens_menu import MenuScreen
-from viewer_session import ViewerSession
+from viewer_catalog import (
+    DroneCatalog,
+    MapCatalog,
+    ViewerSession,
+)
+from viewer_screens import MenuScreen
+from viewer_theme import BACKGROUND_PATH, MAPS_DIR, ROOT
 
 
 class EvalViewerTests(unittest.TestCase):
     """Verify the viewer resources and backend are local to eval."""
 
     def test_viewer_resources_are_local(self) -> None:
-        self.assertEqual(REPO_ROOT, MAPS_DIR.parent)
+        self.assertEqual(ROOT, MAPS_DIR.parent)
         self.assertTrue(BACKGROUND_PATH.is_file())
         self.assertEqual(len(DroneCatalog().discover()), 4)
         self.assertTrue(MapCatalog().discover())
@@ -26,10 +29,10 @@ class EvalViewerTests(unittest.TestCase):
     def test_copied_map_runs_through_viewer_adapter(self) -> None:
         entries = MapCatalog().discover()
         entry = next(item for item in entries if item.valid)
-        result = SimulationAdapter().run(str(entry.path))
+        result = SimulationResult.run(str(entry.path))
 
-        self.assertTrue(result.valid, result.check_error)
-        self.assertEqual(result.timeline.total_turns, len(result.lines))
+        self.assertTrue(result.valid, result.solution.check_error)
+        self.assertEqual(result.total_turns, len(result.solution.lines))
 
     def test_viewer_application_imports(self) -> None:
         self.assertTrue(callable(ViewerApp))
@@ -38,39 +41,48 @@ class EvalViewerTests(unittest.TestCase):
         self.assertIsNone(args.map)
 
     def test_reload_maps_preserves_current_selection(self) -> None:
-        maps = MapCatalog().discover()
-        self.assertTrue(maps)
-        app = ViewerApp()
-        app.session = ViewerSession(maps=maps, skins=[])
-        app.session.map_index = min(1, len(maps) - 1)
-        selected_path = maps[app.session.map_index].path.resolve()
+        session = ViewerSession(skins=[], maps=MapCatalog().discover())
+        self.assertTrue(session.maps)
+        session.map_index = min(1, len(session.maps) - 1)
+        selected_path = session.entry.path.resolve()
 
-        selected = app.reload_maps()
+        session.reload_maps()
 
-        if selected is None:
-            self.fail("selected map disappeared during reload")
-        self.assertEqual(selected.path.resolve(), selected_path)
+        self.assertEqual(session.entry.path.resolve(), selected_path)
 
-    def test_menu_reloads_map_after_file_change(self) -> None:
+    def test_menu_reload_refreshes_map_catalog(self) -> None:
+        menu = MenuScreen.__new__(MenuScreen)
+        menu.host = Mock()
+        menu.host.session = Mock()
+        menu._file_signature = Mock(return_value=("map.txt", 1, 1))
+        menu._refresh = Mock()
+        menu._message = "stale"
+
+        menu._reload(False)
+
+        menu.host.session.reload_maps.assert_called_once_with()
+        self.assertEqual(menu._message, "")
+        self.assertEqual(menu._signature, ("map.txt", 1, 1))
+        menu._refresh.assert_called_once_with(False)
+
+    def test_map_catalog_reload_observes_file_changes(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "map.txt"
-            path.write_text("old map", encoding="utf-8")
-            entry = MapEntry(path, "TEST", None, error="invalid")
-            session = ViewerSession(maps=[entry], skins=[])
-            stat = path.stat()
-            menu = MenuScreen.__new__(MenuScreen)
-            menu.host = Mock()
-            menu.host.session = session
-            menu._map_signature = (str(path), stat.st_mtime_ns, stat.st_size)
-            menu._due = None
-            menu._message = ""
-            path.write_text("updated map", encoding="utf-8")
+            path.write_text(
+                "nb_drones: 1\n"
+                "start_hub: start 0 0\n"
+                "end_hub: end 1 0\n",
+                encoding="utf-8",
+            )
+            session = ViewerSession(
+                skins=[], catalog=MapCatalog(Path(directory)))
+            session.reload_maps()
+            self.assertTrue(session.entry.valid)
 
-            with patch.object(menu, "_refresh") as refresh:
-                menu._check_map_update()
+            path.write_text("invalid map\n", encoding="utf-8")
+            session.reload_maps()
 
-            menu.host.reload_maps.assert_called_once_with()
-            refresh.assert_called_once_with(True)
+            self.assertFalse(session.entry.valid)
 
 
 if __name__ == "__main__":

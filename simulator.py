@@ -4,41 +4,74 @@ import heapq
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 
-from graph import Graph, LinkKey
-from map_data import MapData
-from zone import ENTRY_COST
+from models import ENTRY_COST, Connection, Link, MapData
 
-State = tuple[str, int]
+State = tuple[str, int]  # (zone, turn)
+
+
+class Graph:
+    """The neighbors of every zone and the connection of every link."""
+
+    def __init__(self, data: MapData) -> None:
+        """Index every connection of the map in both directions."""
+        self._zones = data.zones
+        self._neighbors: dict[str, list[str]] = {n: [] for n in data.zones}
+        self._links: dict[Link, Connection] = {}
+        for conn in data.connections:
+            self._neighbors[conn.zone1].append(conn.zone2)
+            self._neighbors[conn.zone2].append(conn.zone1)
+            self._links[conn.link] = conn
+
+    def neighbors(self, zone: str) -> list[str]:
+        """Return the zones directly connected to a zone."""
+        return self._neighbors[zone]
+
+    def link(self, first: str, second: str) -> Connection:
+        """Return the connection between two zones."""
+        return self._links[frozenset((first, second))]
+
+    def reachable_from(self, start: str) -> set[str]:
+        """Return the zones reachable from start without a blocked zone."""
+        seen = {start}
+        todo = [start]
+        while todo:
+            for nxt in self._neighbors[todo.pop()]:
+                if nxt not in seen and self._zones[nxt].zone_type != "blocked":
+                    seen.add(nxt)
+                    todo.append(nxt)
+        return seen
 
 
 class Simulator:
-    """Plan the drones one by one, each on the earliest path left free."""
+    """Plan the drones one by one, each on the earliest path left free.
+
+    Flow: plan one drone -> reserve its zones and links -> next drone;
+    then turn every path into the text lines of the turns.
+    """
 
     UNLIMITED = 10 ** 9
 
     def __init__(self, data: MapData) -> None:
         """Prepare the graph, the reachable zones and empty reservations."""
-        assert data.start_hub is not None and data.end_hub is not None
         self._data = data
-        self._start = data.start_hub
-        self._end = data.end_hub
+        self._start, self._end = data.hubs()
         self._graph = Graph(data)
         self._reachable = self._graph.reachable_from(self._end)
         self._zone_use: Counter[State] = Counter()
-        self._link_use: Counter[tuple[LinkKey, int]] = Counter()
+        self._link_use: Counter[tuple[Link, int]] = Counter()
 
     def run(self) -> list[str]:
         """Return one text line per turn."""
         if self._start not in self._reachable:
             raise ValueError("the end zone cannot be reached")
-
-        turns: defaultdict[int, list[str]] = defaultdict(list)
-        for drone_id in range(1, self._data.nb_drones + 1):
+        paths = []
+        for _ in range(self._data.nb_drones):
             path = self._plan()
             self._reserve(path)
-            for turn, move in self._moves(path):
-                turns[turn].append(f"D{drone_id}-{move}")
-        return [" ".join(turns[t]) for t in range(1, max(turns) + 1)]
+            paths.append(path)
+        return self._to_lines(paths)
+
+    # ---------- Planning ----------
 
     def _plan(self) -> list[State]:
         """Find the earliest path of one drone (Dijkstra on zone, turn)."""
@@ -52,7 +85,6 @@ class Simulator:
                 continue
             if zone == self._end:
                 return self._trace(parent, (zone, turn))
-
             for state, extra in self._options(zone, turn):
                 new = penalty + extra
                 if new < cost.get(state, self.UNLIMITED):
@@ -95,24 +127,32 @@ class Simulator:
             return True
         return self._zone_use[(zone, turn)] < self._data.zones[zone].max_drones
 
-    def _link_is_free(
-        self, first: str, second: str, begin: int, end: int,
-    ) -> bool:
+    def _link_is_free(self, first: str, second: str, begin: int,
+                      end: int) -> bool:
         """Check that the link has room on every turn of the crossing."""
-        key = Graph.key(first, second)
+        link = frozenset((first, second))
         capacity = self._graph.link(first, second).max_link_capacity
-        return all(
-            self._link_use[(key, turn)] < capacity
-            for turn in range(begin, end + 1)
-        )
+        return all(self._link_use[(link, turn)] < capacity
+                   for turn in range(begin, end + 1))
 
     def _reserve(self, path: list[State]) -> None:
         """Mark the zones and links used by a planned path."""
         for (zone, begin), (nxt, end) in zip(path, path[1:]):
             self._zone_use[(nxt, end)] += 1
             if nxt != zone:
+                link = frozenset((zone, nxt))
                 for turn in range(begin + 1, end + 1):
-                    self._link_use[(Graph.key(zone, nxt), turn)] += 1
+                    self._link_use[(link, turn)] += 1
+
+    # ---------- Output ----------
+
+    def _to_lines(self, paths: list[list[State]]) -> list[str]:
+        """Write the moves of every path, one text line per turn."""
+        turns: defaultdict[int, list[str]] = defaultdict(list)
+        for drone_id, path in enumerate(paths, start=1):
+            for turn, move in self._moves(path):
+                turns[turn].append(f"D{drone_id}-{move}")
+        return [" ".join(turns[t]) for t in range(1, max(turns) + 1)]
 
     def _moves(self, path: list[State]) -> Iterator[tuple[int, str]]:
         """Yield (turn, text) for every move of a path (waits are skipped)."""

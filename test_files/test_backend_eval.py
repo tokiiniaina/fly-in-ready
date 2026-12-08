@@ -1,18 +1,26 @@
 """Smoke tests for the standalone backend in eval."""
 
+from pathlib import Path
+import tempfile
 import unittest
 
 from checker import OutputChecker
-from map_data import MapData
-from map_parser import MapParser
-from parse_error import ParseError
+from map_parser import MapParser, ParseError
+from models import MapData
 from simulator import Simulator
-from viewer_paths import MAPS_DIR
-from zone_parser import ZoneParser
+
+MAPS_DIR = Path(__file__).resolve().parents[1] / "maps"
 
 
 class EvalBackendTests(unittest.TestCase):
     """Verify local maps work through the copied backend."""
+
+    @staticmethod
+    def _parse_map(content: str) -> MapData:
+        with tempfile.TemporaryDirectory() as directory:
+            map_path = Path(directory) / "map.txt"
+            map_path.write_text(content, encoding="utf-8")
+            return MapParser().parse(str(map_path))
 
     def test_sample_map_simulates_and_passes_checker(self) -> None:
         map_path = MAPS_DIR / "02_simple_fork.txt"
@@ -22,43 +30,51 @@ class EvalBackendTests(unittest.TestCase):
         OutputChecker(data).check(lines)
         self.assertEqual(len(lines), 4)
 
-    def test_endpoint_zones_only_allow_color_metadata(self) -> None:
-        parser = ZoneParser()
-        for declaration, prefix, color in (
-            ("start_hub: start 0 0 [color=green]", "start_hub", "green"),
-            ("end_hub: end 1 0 [color=red]", "end_hub", "red"),
-        ):
-            with self.subTest(declaration=declaration):
-                kind, zone = parser.parse(declaration, 4)
-                self.assertEqual(kind, prefix)
-                self.assertEqual(zone.color, color)
+    def test_endpoint_metadata_keeps_existing_behavior(self) -> None:
+        data = self._parse_map(
+            "nb_drones: 1\n"
+            "start_hub: start 0 0 [color=green max_drones=2]\n"
+            "end_hub: end 1 0 [color=red zone=priority]\n"
+        )
 
-        for declaration in (
-            "start_hub: start 0 0 [max_drones=2]",
-            "end_hub: end 1 0 [zone=priority]",
-        ):
-            with self.subTest(declaration=declaration):
-                with self.assertRaisesRegex(
-                    ParseError, "Line 4: only color metadata is allowed"
-                ):
-                    parser.parse(declaration, 4)
+        start = data.zones["start"]
+        end = data.zones["end"]
+        self.assertEqual(start.color, "green")
+        self.assertEqual(start.max_drones, 1)
+        self.assertEqual(end.color, "red")
+        self.assertEqual(end.zone_type, "priority")
 
-    def test_coordinates_stay_within_challenger_bounds(self) -> None:
-        parser = ZoneParser()
-        _, zone = parser.parse("hub: edge 23 -2", 5)
-        self.assertEqual((zone.x, zone.y), (23, -2))
+    def test_endpoint_hubs_cannot_be_blocked(self) -> None:
+        with self.assertRaisesRegex(ParseError, "cannot be a blocked zone"):
+            self._parse_map(
+                "nb_drones: 1\n"
+                "start_hub: start 0 0 [zone=blocked]\n"
+                "end_hub: end 1 0\n"
+            )
 
-        for declaration in (
-            "hub: too_far_x 24 0",
-            "hub: negative_x -1 0",
-            "hub: too_high_y 0 3",
-            "hub: too_low_y 0 -3",
-        ):
-            with self.subTest(declaration=declaration):
-                with self.assertRaisesRegex(
-                    ParseError, "Line 5: coordinates must be within"
-                ):
-                    parser.parse(declaration, 5)
+    def test_drone_limit_remains_200(self) -> None:
+        content = (
+            "nb_drones: 200\n"
+            "start_hub: start 0 0\n"
+            "end_hub: end 1 0\n"
+        )
+        self.assertEqual(self._parse_map(content).nb_drones, 200)
+
+        with self.assertRaisesRegex(
+                ParseError, "number of drones must not exceed 200"):
+            self._parse_map(content.replace("200", "201", 1))
+
+    def test_coordinates_are_signed_integers_without_new_bounds(self) -> None:
+        for x, y in ((23, -2), (24, 0), (-1, 0), (0, 3), (0, -3)):
+            with self.subTest(coordinates=(x, y)):
+                data = self._parse_map(
+                    "nb_drones: 1\n"
+                    "start_hub: start 100 100\n"
+                    f"hub: point {x} {y}\n"
+                    "end_hub: end 101 100\n"
+                )
+                self.assertEqual(
+                    (data.zones["point"].x, data.zones["point"].y), (x, y))
 
 
 if __name__ == "__main__":

@@ -4,8 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from map_parser import MapParser
-from parse_error import ParseError
+from map_parser import MapParser, ParseError
 
 
 class MapParserValidationTests(unittest.TestCase):
