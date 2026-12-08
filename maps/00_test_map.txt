@@ -1,12 +1,9 @@
-# greedy_starvation.txt
 nb_drones:                     3
 start_hub: start 0 0
 end_hub: end 10 0
 
-# Chemin ultra rapide (2 tours) mais capacité 1
 hub: A 2 0 [max_drones=1]
 
-# Chemin plus long (3 tours) mais avec de la place
 hub: B 2 2
 hub: C 4 2
 

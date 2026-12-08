@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 from models import ENTRY_COST, Connection, Link, MapData
 
-State = tuple[str, int]  # (zone, turn)
+State = tuple[str, int]
 
 
 class Graph:
@@ -71,13 +71,12 @@ class Simulator:
             paths.append(path)
         return self._to_lines(paths)
 
-    # ---------- Planning ----------
 
     def _plan(self) -> list[State]:
         """Find the earliest path of one drone (Dijkstra on zone, turn)."""
         cost = {(self._start, 0): 0}
         parent: dict[State, State] = {}
-        queue = [(0, 0, self._start)]  # (turn, penalty, zone)
+        queue = [(0, 0, self._start)]
 
         while queue:
             turn, penalty, zone = heapq.heappop(queue)
@@ -144,7 +143,6 @@ class Simulator:
                 for turn in range(begin + 1, end + 1):
                     self._link_use[(link, turn)] += 1
 
-    # ---------- Output ----------
 
     def _to_lines(self, paths: list[list[State]]) -> list[str]:
         """Write the moves of every path, one text line per turn."""

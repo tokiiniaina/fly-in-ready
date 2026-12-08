@@ -37,7 +37,6 @@ NAMED_COLORS = {
     "navy": "#1a237e", "silver": "#c0c0c0",
 }
 
-# Z layers of camera.ui: larger z is further from the viewer.
 Z_BACKGROUND = 5.0
 Z_ROAD = 1.0
 Z_ZONE = 0.5

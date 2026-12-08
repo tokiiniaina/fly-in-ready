@@ -180,7 +180,6 @@ class ZoneView:
             return
         self._clock += dt
         if self._rainbow and self._clock - self._rainbow_at >= RAINBOW_STEP:
-            # Recolor about 15 times a second, not every frame.
             self._rainbow_at = self._clock
             self._rim.color = Draw.tint(Palette.rainbow(self._clock * 0.2))
         if self._active:
@@ -244,7 +243,6 @@ class DroneView:
         self.entity.position = (x, y + lift, theme.Z_DRONE)
         self.entity.scale = (self._size[0] * scale_x,
                              self._size[1] * scale_y)
-        # Toggling `enabled` is costly in Ursina: only when it changes.
         if self.entity.enabled != visible:
             self.entity.enabled = visible
 

@@ -112,7 +112,6 @@ class ViewerApp:
         start = self._start_map
         launch = (None if start is None
                   else (start, SimulationResult.run(start)))
-        # The cap is done by the Panda3D clock, not by vsync.
         loadPrcFileData("", "sync-video 0")
         engine = Ursina(title="Fly-in", borderless=False,
                         development_mode=False)
