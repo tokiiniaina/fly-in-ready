@@ -118,8 +118,8 @@ class CliApplication:
     def run(self, argv: list[str] | None = None) -> int:
         """Run the program and return the exit code."""
         args = self._parser().parse_args(argv)
-        if args.map is None:
-            return self._show_gui(None)
+        if args.map is None or args.gui:
+            return self._show_gui(args.map)
         try:
             solution = Solution.solve(args.map)
         except OSError as error:

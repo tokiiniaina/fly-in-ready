@@ -4,7 +4,7 @@ end_hub: end 10 0
 
 hub: A 2 0 [max_drones=1]
 
-hub: B 2 2
+hub: B inf 2
 hub: C 4 2
 
 connection: start-A

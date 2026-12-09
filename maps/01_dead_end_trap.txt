@@ -7,7 +7,7 @@ hub: correct_path 2 0 [color=blue]
 hub: intermediate 3 0 [color=blue]
 end_hub: goal 4 0 [color=green]
 
-connection: start-junction [max_link_capacity=2]
+connection: start-junction [max_link_capacity=0]
 connection: junction-dead_end
 connection: junction-correct_path
 connection: correct_path-intermediate
