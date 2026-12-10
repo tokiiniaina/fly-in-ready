@@ -23,7 +23,7 @@ class DroneState:
     flight: tuple[str, str] | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DroneSnapshot:
     """Where one drone is: in a zone, or flying (zone is then None)."""
 
@@ -32,7 +32,7 @@ class DroneSnapshot:
     flight: tuple[str, str] | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TurnState:
     """The whole fleet after a turn (turn 0 is the start)."""
 
@@ -53,16 +53,19 @@ class Replay:
         self.drones = {n: DroneState(self.start)
                        for n in range(1, data.nb_drones + 1)}
         self._moved: frozenset[int] = frozenset()
+        self._shots: dict[int, DroneSnapshot] = {}
 
     def play(self, lines: list[str],
-             after_turn: Callable[[Counter[Link]], None] | None = None
-             ) -> list[TurnState]:
+             after_turn: Callable[[Counter[Link]], None] | None = None,
+             keep_states: bool = True) -> list[TurnState]:
         """Replay all lines; return the fleet before and after each turn.
 
         `after_turn` receives the links used during a turn and may raise
         ValueError. Raises ValueError ('turn N: ...') on any broken rule.
+        With `keep_states` False nothing is recorded and [] is returned
+        (enough to only check the output).
         """
-        states = [self.snapshot()]
+        states = [self.snapshot()] if keep_states else []
         for turn, line in enumerate(lines, start=1):
             try:
                 links = self._step(line)
@@ -70,17 +73,29 @@ class Replay:
                     after_turn(links)
             except ValueError as error:
                 raise ValueError(f"turn {turn}: {error}") from None
-            states.append(self.snapshot())
+            if keep_states:
+                states.append(self.snapshot())
         return states
 
     def snapshot(self) -> TurnState:
-        """Freeze the current fleet."""
-        drones = tuple(
-            DroneSnapshot(n, None if d.flight else d.zone, d.flight)
-            for n, d in sorted(self.drones.items()))
+        """Freeze the current fleet.
+
+        A drone that did not change since the last snapshot reuses the same
+        DroneSnapshot object, so a long replay stores only the changes.
+        """
+        shots = self._shots
+        fleet = []
+        for number, drone in self.drones.items():
+            zone = None if drone.flight else drone.zone
+            shot = shots.get(number)
+            if (shot is None or shot.zone != zone
+                    or shot.flight != drone.flight):
+                shot = shots[number] = DroneSnapshot(
+                    number, zone, drone.flight)
+            fleet.append(shot)
         delivered = sum(1 for d in self.drones.values()
                         if d.zone == self.end)
-        return TurnState(drones, self._moved, delivered)
+        return TurnState(tuple(fleet), self._moved, delivered)
 
     def _step(self, line: str) -> Counter[Link]:
         """Apply one line; return how many drones used each link."""
@@ -174,7 +189,7 @@ class OutputChecker:
     def check(self, lines: list[str]) -> None:
         """Replay all lines and raise ValueError for an invalid output."""
         replay = self._replay
-        replay.play(lines, self._check_capacities)
+        replay.play(lines, self._check_capacities, keep_states=False)
         for number, drone in replay.drones.items():
             if drone.zone != replay.end:
                 raise ValueError(

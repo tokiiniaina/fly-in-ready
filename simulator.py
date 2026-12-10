@@ -1,7 +1,7 @@
 """Plan each drone on the earliest free path, then print the turns."""
 
 import heapq
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Iterator
 
 from models import ENTRY_COST, Connection, Link, MapData
@@ -47,22 +47,57 @@ class Simulator:
 
     Flow: plan one drone -> reserve its zones and links -> next drone;
     then turn every path into the text lines of the turns.
+
+    Speed: zones and links are numbered once, and the reservations are
+    plain integer counters, so the inner loop does no string or
+    frozenset work. A state (zone, turn) is stored as `turn * zones + zone`.
     """
 
     UNLIMITED = 10 ** 9
 
     def __init__(self, data: MapData) -> None:
-        """Prepare the graph, the reachable zones and empty reservations."""
+        """Number the zones and links, and prepare empty reservations."""
         self._data = data
         self._start, self._end = data.hubs()
-        self._graph = Graph(data)
-        self._reachable = self._graph.reachable_from(self._end)
-        self._zone_use: Counter[State] = Counter()
-        self._link_use: Counter[tuple[Link, int]] = Counter()
+        graph = Graph(data)
+        self._graph = graph
+        reachable = graph.reachable_from(self._end)
+        self._ok = self._start in reachable
+        # Numbering in name order: comparing numbers == comparing names.
+        self._names = sorted(data.zones)
+        number = {name: i for i, name in enumerate(self._names)}
+        self._number = number
+        self._count = len(self._names)
+        self._start_id = number[self._start]
+        self._end_id = number[self._end]
+        self._limit = [
+            self.UNLIMITED if name in (self._start, self._end)
+            else data.zones[name].max_drones for name in self._names]
+        self._zone_use: list[dict[int, int]] = [{} for _ in self._names]
+        # For each zone, its useful exits: (zone, entry cost, link, penalty).
+        self._exits: list[list[tuple[int, int, int, int]]] = []
+        self._link_use: list[dict[int, int]] = []
+        self._link_capacity: list[int] = []
+        link_number: dict[Link, int] = {}
+        for name in self._names:
+            exits = []
+            for nxt in graph.neighbors(name):
+                if nxt not in reachable:
+                    continue
+                link = frozenset((name, nxt))
+                if link not in link_number:
+                    link_number[link] = len(link_number)
+                    self._link_use.append({})
+                    self._link_capacity.append(
+                        graph.link(name, nxt).max_link_capacity)
+                kind = data.zones[nxt].zone_type
+                exits.append((number[nxt], ENTRY_COST[kind],
+                              link_number[link], int(kind != "priority")))
+            self._exits.append(exits)
 
     def run(self) -> list[str]:
         """Return one text line per turn."""
-        if self._start not in self._reachable:
+        if not self._ok:
             raise ValueError("the end zone cannot be reached")
         paths = []
         for _ in range(self._data.nb_drones):
@@ -71,78 +106,78 @@ class Simulator:
             paths.append(path)
         return self._to_lines(paths)
 
-
     def _plan(self) -> list[State]:
         """Find the earliest path of one drone (Dijkstra on zone, turn)."""
-        cost = {(self._start, 0): 0}
-        parent: dict[State, State] = {}
-        queue = [(0, 0, self._start)]
+        count, start, end = self._count, self._start_id, self._end_id
+        zone_use, link_use = self._zone_use, self._link_use
+        limit, capacity, exits = (
+            self._limit, self._link_capacity, self._exits)
+        push, pop = heapq.heappush, heapq.heappop
+        cost = {start: 0}
+        parent: dict[int, int] = {}
+        queue = [(0, 0, start)]  # (turn, penalty, zone)
 
         while queue:
-            turn, penalty, zone = heapq.heappop(queue)
-            if penalty > cost[(zone, turn)]:
+            turn, penalty, zone = pop(queue)
+            key = turn * count + zone
+            if penalty > cost[key]:
                 continue
-            if zone == self._end:
-                return self._trace(parent, (zone, turn))
-            for state, extra in self._options(zone, turn):
+            if zone == end:
+                return self._trace(parent, key)
+            later = turn + 1
+
+            if zone_use[zone].get(later, 0) < limit[zone]:
+                new_key = key + count
+                new = penalty + (zone != start)
+                if new < cost.get(new_key, self.UNLIMITED):
+                    cost[new_key] = new
+                    parent[new_key] = key
+                    push(queue, (later, new, zone))
+
+            for nxt, steps, link, extra in exits[zone]:
+                arrival = turn + steps
+                if zone_use[nxt].get(arrival, 0) >= limit[nxt]:
+                    continue
+                used, room = link_use[link], capacity[link]
+                if used.get(later, 0) >= room or (
+                        steps == 2 and used.get(arrival, 0) >= room):
+                    continue
+                new_key = arrival * count + nxt
                 new = penalty + extra
-                if new < cost.get(state, self.UNLIMITED):
-                    cost[state] = new
-                    parent[state] = (zone, turn)
-                    heapq.heappush(queue, (state[1], new, state[0]))
+                if new < cost.get(new_key, self.UNLIMITED):
+                    cost[new_key] = new
+                    parent[new_key] = key
+                    push(queue, (arrival, new, nxt))
 
         raise ValueError("the end zone cannot be reached")
 
-    @staticmethod
-    def _trace(parent: dict[State, State], state: State) -> list[State]:
+    def _trace(self, parent: dict[int, int], key: int) -> list[State]:
         """Walk back from the end state to the start state."""
-        path = [state]
-        while state in parent:
-            state = parent[state]
-            path.append(state)
+        count, names = self._count, self._names
+        path = [(names[key % count], key // count)]
+        while key in parent:
+            key = parent[key]
+            path.append((names[key % count], key // count))
         return path[::-1]
-
-    def _options(self, zone: str, turn: int) -> Iterator[tuple[State, int]]:
-        """Yield each state reachable from here, with its penalty.
-
-        Waiting outside the start costs 1 (it blocks other drones).
-        Entering a zone costs 1, unless it is a priority zone.
-        """
-        if self._has_room(zone, turn + 1):
-            yield (zone, turn + 1), int(zone != self._start)
-
-        for nxt in self._graph.neighbors(zone):
-            if nxt not in self._reachable:
-                continue
-            kind = self._data.zones[nxt].zone_type
-            arrival = turn + ENTRY_COST[kind]
-            if (self._link_is_free(zone, nxt, turn + 1, arrival)
-                    and self._has_room(nxt, arrival)):
-                yield (nxt, arrival), int(kind != "priority")
-
-    def _has_room(self, zone: str, turn: int) -> bool:
-        """Check that the zone is not full after this turn."""
-        if zone in (self._start, self._end):
-            return True
-        return self._zone_use[(zone, turn)] < self._data.zones[zone].max_drones
-
-    def _link_is_free(self, first: str, second: str, begin: int,
-                      end: int) -> bool:
-        """Check that the link has room on every turn of the crossing."""
-        link = frozenset((first, second))
-        capacity = self._graph.link(first, second).max_link_capacity
-        return all(self._link_use[(link, turn)] < capacity
-                   for turn in range(begin, end + 1))
 
     def _reserve(self, path: list[State]) -> None:
         """Mark the zones and links used by a planned path."""
+        number = self._number
         for (zone, begin), (nxt, end) in zip(path, path[1:]):
-            self._zone_use[(nxt, end)] += 1
+            use = self._zone_use[number[nxt]]
+            use[end] = use.get(end, 0) + 1
             if nxt != zone:
-                link = frozenset((zone, nxt))
+                link = self._link_of(number[zone], number[nxt])
+                used = self._link_use[link]
                 for turn in range(begin + 1, end + 1):
-                    self._link_use[(link, turn)] += 1
+                    used[turn] = used.get(turn, 0) + 1
 
+    def _link_of(self, first: int, second: int) -> int:
+        """Return the number of the link between two zones."""
+        for nxt, _, link, _ in self._exits[first]:
+            if nxt == second:
+                return link
+        raise ValueError("no link between these zones")
 
     def _to_lines(self, paths: list[list[State]]) -> list[str]:
         """Write the moves of every path, one text line per turn."""

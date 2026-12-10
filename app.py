@@ -135,6 +135,4 @@ class CliApplication:
         if args.capacity_info:
             self._show_capacity_info(solution.data, solution.lines)
         print(f"{len(solution.lines)} turns", file=sys.stderr)
-        if args.gui:
-            return self._show_gui(args.map)
         return 0
