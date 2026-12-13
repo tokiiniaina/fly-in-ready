@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from models import ENTRY_COST, Connection, Link, MapData
 
 State = tuple[str, int]
-
+IdState = tuple[int, int]
 
 class Graph:
     """The neighbors of every zone and the connection of every link."""
@@ -63,7 +63,6 @@ class Simulator:
         self._graph = graph
         reachable = graph.reachable_from(self._end)
         self._ok = self._start in reachable
-        # Numbering in name order: comparing numbers == comparing names.
         self._names = sorted(data.zones)
         number = {name: i for i, name in enumerate(self._names)}
         self._number = number
@@ -74,7 +73,6 @@ class Simulator:
             self.UNLIMITED if name in (self._start, self._end)
             else data.zones[name].max_drones for name in self._names]
         self._zone_use: list[dict[int, int]] = [{} for _ in self._names]
-        # For each zone, its useful exits: (zone, entry cost, link, penalty).
         self._exits: list[list[tuple[int, int, int, int]]] = []
         self._link_use: list[dict[int, int]] = []
         self._link_capacity: list[int] = []
@@ -108,57 +106,68 @@ class Simulator:
 
     def _plan(self) -> list[State]:
         """Find the earliest path of one drone (Dijkstra on zone, turn)."""
-        count, start, end = self._count, self._start_id, self._end_id
-        zone_use, link_use = self._zone_use, self._link_use
-        limit, capacity, exits = (
-            self._limit, self._link_capacity, self._exits)
-        push, pop = heapq.heappush, heapq.heappop
-        cost = {start: 0}
-        parent: dict[int, int] = {}
-        queue = [(0, 0, start)]  # (turn, penalty, zone)
+        start, end = self._start_id, self._end_id
+
+        first_state = (start, 0)
+        best_penalty: dict[IdState, int] = {first_state: 0}
+        came_from: dict[IdState, IdState] = {}
+        queue = [(0, 0, start)]
 
         while queue:
-            turn, penalty, zone = pop(queue)
-            key = turn * count + zone
-            if penalty > cost[key]:
+            turn, penalty, zone = heapq.heappop(queue)
+            state = (zone, turn)
+
+            if penalty > best_penalty[state]:
                 continue
             if zone == end:
-                return self._trace(parent, key)
-            later = turn + 1
+                return self._trace(came_from, state)
 
-            if zone_use[zone].get(later, 0) < limit[zone]:
-                new_key = key + count
-                new = penalty + (zone != start)
-                if new < cost.get(new_key, self.UNLIMITED):
-                    cost[new_key] = new
-                    parent[new_key] = key
-                    push(queue, (later, new, zone))
+            next_turn = turn + 1
+            if self._zone_has_room(zone, next_turn):
+                wait_state = (zone, next_turn)
+                wait_penalty = penalty if zone == start else penalty + 1
+                if wait_penalty < best_penalty.get(wait_state, self.UNLIMITED):
+                    best_penalty[wait_state] = wait_penalty
+                    came_from[wait_state] = state
+                    heapq.heappush(queue, (next_turn, wait_penalty, zone))
 
-            for nxt, steps, link, extra in exits[zone]:
+            for neighbor, steps, link, extra in self._exits[zone]:
                 arrival = turn + steps
-                if zone_use[nxt].get(arrival, 0) >= limit[nxt]:
+                if not self._zone_has_room(neighbor, arrival):
                     continue
-                used, room = link_use[link], capacity[link]
-                if used.get(later, 0) >= room or (
-                        steps == 2 and used.get(arrival, 0) >= room):
+                if not self._link_has_room(link, next_turn, arrival):
                     continue
-                new_key = arrival * count + nxt
-                new = penalty + extra
-                if new < cost.get(new_key, self.UNLIMITED):
-                    cost[new_key] = new
-                    parent[new_key] = key
-                    push(queue, (arrival, new, nxt))
+                move_state = (neighbor, arrival)
+                move_penalty = penalty + extra
+                if move_penalty < best_penalty.get(move_state, self.UNLIMITED):
+                    best_penalty[move_state] = move_penalty
+                    came_from[move_state] = state
+                    heapq.heappush(queue, (arrival, move_penalty, neighbor))
 
         raise ValueError("the end zone cannot be reached")
 
-    def _trace(self, parent: dict[int, int], key: int) -> list[State]:
-        """Walk back from the end state to the start state."""
-        count, names = self._count, self._names
-        path = [(names[key % count], key // count)]
-        while key in parent:
-            key = parent[key]
-            path.append((names[key % count], key // count))
-        return path[::-1]
+    def _zone_has_room(self, zone: int, turn: int) -> bool:
+        """Check that the zone is not full at this turn."""
+        return self._zone_use[zone].get(turn, 0) < self._limit[zone]
+
+    def _link_has_room(self, link: int, first_turn: int, last_turn: int) -> bool:
+        """Check that the link has room on every turn of the crossing."""
+        capacity = self._link_capacity[link]
+        for turn in range(first_turn, last_turn + 1):
+            if self._link_use[link].get(turn, 0) >= capacity:
+                return False
+        return True
+
+    def _trace(
+        self, came_from: dict[IdState, IdState], state: IdState,
+    ) -> list[State]:
+        """Walk back from the end state, then convert ids to zone names."""
+        path = [state]
+        while state in came_from:
+            state = came_from[state]
+            path.append(state)
+        path.reverse()
+        return [(self._names[zone], turn) for zone, turn in path]
 
     def _reserve(self, path: list[State]) -> None:
         """Mark the zones and links used by a planned path."""
