@@ -1,35 +1,42 @@
 PYTHON ?= python3
 MAP ?= maps/02_simple_fork.txt
 
-.PHONY: install run viewer cli debug test clean lint lint-strict
+VENV_DIRS = .venv,venv,env
+VENV_REGEX = (^|/)(\.?venv|env)/
+
+TITLE = @printf "\033[1;36m==> %s\033[0m\n" >&2
+
+.PHONY: install run viewer debug clean lint lint-strict
 
 install:
+	$(TITLE) "Installing dependencies"
 	$(PYTHON) -m pip install -r requirements.txt
 
 run:
-	$(PYTHON) fly_in.py --gui
+	$(TITLE) "Running the simulation on $(MAP)"
+	$(PYTHON) fly_in.py $(MAP)
 
 viewer:
+	$(TITLE) "Opening the graphical viewer"
 	$(PYTHON) fly_in.py --gui
 
-cli:
-	$(PYTHON) fly_in.py $(MAP)
-
 debug:
+	$(TITLE) "Debugging $(MAP) with pdb"
 	$(PYTHON) -m pdb fly_in.py $(MAP)
 
-test:
-	$(PYTHON) -m unittest discover -s test_files -p 'test_*.py'
-	$(PYTHON) fly_in.py $(MAP)
-
 clean:
+	$(TITLE) "Cleaning caches"
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
 	rm -rf .mypy_cache .pytest_cache
 
 lint:
-	$(PYTHON) -m flake8 *.py
-	$(PYTHON) -m mypy *.py --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	$(TITLE) "flake8"
+	$(PYTHON) -m flake8 . --extend-exclude=$(VENV_DIRS)
+	$(TITLE) "mypy"
+	$(PYTHON) -m mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs --exclude '$(VENV_REGEX)'
 
 lint-strict:
-	$(PYTHON) -m flake8 *.py
-	$(PYTHON) -m mypy *.py --strict
+	$(TITLE) "flake8"
+	$(PYTHON) -m flake8 . --extend-exclude=$(VENV_DIRS)
+	$(TITLE) "mypy --strict"
+	$(PYTHON) -m mypy . --strict --exclude '$(VENV_REGEX)'

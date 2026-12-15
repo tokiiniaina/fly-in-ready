@@ -1,6 +1,7 @@
 """Plan each drone on the earliest free path, then print the turns."""
 
 import heapq
+import time
 from collections import defaultdict
 from collections.abc import Iterator
 
@@ -8,6 +9,11 @@ from models import ENTRY_COST, Connection, Link, MapData
 
 State = tuple[str, int]
 IdState = tuple[int, int]
+
+
+class SimulationTimeout(ValueError):
+    """The simulation took longer than the allowed time."""
+
 
 class Graph:
     """The neighbors of every zone and the connection of every link."""
@@ -54,10 +60,14 @@ class Simulator:
     """
 
     UNLIMITED = 10 ** 9
+    CHECK_EVERY = 1000
 
-    def __init__(self, data: MapData) -> None:
+    def __init__(self, data: MapData,
+                 time_limit: float | None = None) -> None:
         """Number the zones and links, and prepare empty reservations."""
         self._data = data
+        self._time_limit = time_limit
+        self._deadline: float | None = None
         self._start, self._end = data.hubs()
         graph = Graph(data)
         self._graph = graph
@@ -97,8 +107,11 @@ class Simulator:
         """Return one text line per turn."""
         if not self._ok:
             raise ValueError("the end zone cannot be reached")
+        if self._time_limit is not None:
+            self._deadline = time.monotonic() + self._time_limit
         paths = []
         for _ in range(self._data.nb_drones):
+            self._check_time()
             path = self._plan()
             self._reserve(path)
             paths.append(path)
@@ -106,51 +119,67 @@ class Simulator:
 
     def _plan(self) -> list[State]:
         """Find the earliest path of one drone (Dijkstra on zone, turn)."""
-        start, end = self._start_id, self._end_id
+        start_id, end_id = self._start_id, self._end_id
 
-        first_state = (start, 0)
-        best_penalty: dict[IdState, int] = {first_state: 0}
-        came_from: dict[IdState, IdState] = {}
-        queue = [(0, 0, start)]
+        initial_state = (start_id, 0)
+        best_penalty: dict[IdState, int] = {initial_state: 0}
+        previous_state: dict[IdState, IdState] = {}
+        queue = [(0, 0, start_id)]
+        pops = 0
 
         while queue:
-            turn, penalty, zone = heapq.heappop(queue)
-            state = (zone, turn)
+            pops += 1
+            if pops % self.CHECK_EVERY == 0:
+                self._check_time()
+            turn, penalty, zone_id = heapq.heappop(queue)
+            current_state = (zone_id, turn)
 
-            if penalty > best_penalty[state]:
+            if penalty > best_penalty[current_state]:
                 continue
-            if zone == end:
-                return self._trace(came_from, state)
+            if zone_id == end_id:
+                return self._trace(previous_state, current_state)
 
             next_turn = turn + 1
-            if self._zone_has_room(zone, next_turn):
-                wait_state = (zone, next_turn)
-                wait_penalty = penalty if zone == start else penalty + 1
+            if self._zone_has_room(zone_id, next_turn):
+                wait_state = (zone_id, next_turn)
+                wait_penalty = penalty if zone_id == start_id else penalty + 1
                 if wait_penalty < best_penalty.get(wait_state, self.UNLIMITED):
                     best_penalty[wait_state] = wait_penalty
-                    came_from[wait_state] = state
-                    heapq.heappush(queue, (next_turn, wait_penalty, zone))
+                    previous_state[wait_state] = current_state
+                    heapq.heappush(queue, (next_turn, wait_penalty, zone_id))
 
-            for neighbor, steps, link, extra in self._exits[zone]:
-                arrival = turn + steps
-                if not self._zone_has_room(neighbor, arrival):
+            for (
+                next_zone, travel_time, link_id, extra_cost
+            ) in self._exits[zone_id]:
+                arrival_turn = turn + travel_time
+                if not self._zone_has_room(next_zone, arrival_turn):
                     continue
-                if not self._link_has_room(link, next_turn, arrival):
+                if not self._link_has_room(link_id, next_turn, arrival_turn):
                     continue
-                move_state = (neighbor, arrival)
-                move_penalty = penalty + extra
-                if move_penalty < best_penalty.get(move_state, self.UNLIMITED):
-                    best_penalty[move_state] = move_penalty
-                    came_from[move_state] = state
-                    heapq.heappush(queue, (arrival, move_penalty, neighbor))
+                next_state = (next_zone, arrival_turn)
+                move_penalty = penalty + extra_cost
+                if move_penalty < best_penalty.get(next_state, self.UNLIMITED):
+                    best_penalty[next_state] = move_penalty
+                    previous_state[next_state] = current_state
+                    heapq.heappush(
+                        queue, (arrival_turn, move_penalty, next_zone))
 
         raise ValueError("the end zone cannot be reached")
+
+    def _check_time(self) -> None:
+        """Raise SimulationTimeout once the time limit is exceeded."""
+        if (self._deadline is not None
+                and time.monotonic() > self._deadline):
+            raise SimulationTimeout(
+                "time limit exceeded, simulation aborted")
 
     def _zone_has_room(self, zone: int, turn: int) -> bool:
         """Check that the zone is not full at this turn."""
         return self._zone_use[zone].get(turn, 0) < self._limit[zone]
 
-    def _link_has_room(self, link: int, first_turn: int, last_turn: int) -> bool:
+    def _link_has_room(
+        self, link: int, first_turn: int, last_turn: int,
+    ) -> bool:
         """Check that the link has room on every turn of the crossing."""
         capacity = self._link_capacity[link]
         for turn in range(first_turn, last_turn + 1):

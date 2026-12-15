@@ -23,7 +23,8 @@ class MapParser:
     declaration (drones, zones, connections) -> check start and end exist.
     """
 
-    MAX_DRONES = 200
+    MAX_DRONES = 1000
+    MAX_VALUE = 10 ** 9
     ZONE_PREFIXES = ("hub", "start_hub", "end_hub")
     ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
     ZONE_METADATA = {"zone", "color", "max_drones"}
@@ -56,11 +57,29 @@ class MapParser:
         """Build an error for the line being read."""
         return ParseError(self._line, cause)
 
-    def _positive_int(self, value: str, name: str) -> int:
+    def _positive_int(
+        self, value: str, name: str, maximum: int = MAX_VALUE,
+    ) -> int:
         """Convert a text to a positive integer or raise ParseError."""
-        if not (value.isascii() and value.isdigit()) or int(value) <= 0:
+        digits = value.lstrip("0")
+        if not (value.isascii() and value.isdigit()) or not digits:
             raise self._error(f"{name} must be a positive integer")
-        return int(value)
+        if len(digits) > len(str(maximum)) or int(digits) > maximum:
+            raise self._error(f"{name} must not exceed {maximum}")
+        return int(digits)
+
+    def _coordinate(self, text: str) -> int:
+        """Parse a signed coordinate within the supported range."""
+        match = re.fullmatch(r"([+-]?)([0-9]+)", text)
+        if match is None:
+            raise self._error("coordinates must be integers")
+        digits = match[2].lstrip("0") or "0"
+        if (len(digits) > len(str(self.MAX_VALUE))
+                or int(digits) > self.MAX_VALUE):
+            raise self._error(
+                "coordinates must be between "
+                f"-{self.MAX_VALUE} and {self.MAX_VALUE}")
+        return -int(digits) if match[1] == "-" else int(digits)
 
     @staticmethod
     def _read_lines(file_path: str) -> list[tuple[int, str]]:
@@ -108,11 +127,9 @@ class MapParser:
         """Read 'nb_drones: <positive integer up to 200>'."""
         if self._data.nb_drones:
             raise self._error("duplicate nb_drones declaration")
-        count = self._positive_int(line.split(":", 1)[1].strip(),
-                                   "number of drones")
-        if count > self.MAX_DRONES:
-            raise self._error(
-                f"number of drones must not exceed {self.MAX_DRONES}")
+        count = self._positive_int(
+            line.split(":", 1)[1].strip(), "number of drones",
+            self.MAX_DRONES)
         self._data.nb_drones = count
 
     def _add_zone(self, line: str) -> None:
@@ -145,9 +162,10 @@ class MapParser:
             raise self._error("expected a name and two coordinates")
         if "-" in parts[0]:
             raise self._error("zone names cannot contain dashes")
-        if any(re.fullmatch(r"[+-]?[0-9]+", v) is None
-               for v in zone_parts[1:3]):
-            raise self._error("coordinates must be integers")
+        x, y = (
+            self._coordinate(zone_parts[1]),
+            self._coordinate(zone_parts[2]),
+        )
 
         metadata: dict[str, str] = {}
         if parts[3:]:
@@ -162,8 +180,8 @@ class MapParser:
         if prefix == "hub" and "max_drones" in metadata:
             max_drones = self._positive_int(
                 metadata["max_drones"], "max_drones")
-        zone = Zone(zone_parts[0], int(zone_parts[1]), int(zone_parts[2]),
-                    zone_type, metadata.get("color", "none"), max_drones)
+        zone = Zone(zone_parts[0], x, y, zone_type,
+                    metadata.get("color", "none"), max_drones)
         return prefix, zone
 
     def _add_connection(self, line: str) -> None:

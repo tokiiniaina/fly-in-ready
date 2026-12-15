@@ -25,7 +25,8 @@ class Solution:
         return self.check_error is None
 
     @classmethod
-    def solve(cls, map_path: str) -> "Solution":
+    def solve(cls, map_path: str,
+              time_limit: float | None = None) -> "Solution":
         """Parse, simulate and check; the checker verdict is stored.
 
         Raises:
@@ -33,7 +34,7 @@ class Solution:
             ValueError: If the map is invalid or cannot be simulated.
         """
         data = MapParser().parse(map_path)
-        lines = Simulator(data).run()
+        lines = Simulator(data, time_limit).run()
         try:
             OutputChecker(data).check(lines)
         except ValueError as error:
@@ -55,6 +56,9 @@ class CliApplication:
         parser.add_argument("--details", "--capacity-info",
                             dest="capacity_info", action="store_true",
                             help="show detailed information for each turn")
+        parser.add_argument("--timeout", type=float, default=30.0,
+                    metavar="SECONDS",
+                    help="abort if the simulation takes longer")
         return parser
 
     @staticmethod
@@ -89,7 +93,9 @@ class CliApplication:
 
             print("Zones:", file=sys.stderr)
             for name, zone in data.zones.items():
-                limit = "unlimited" if name in (start, end) else zone.max_drones
+                limit = (
+                    "unlimited" if name in (start, end) else zone.max_drones
+                )
                 print(f"  {name}: {zones[name]}/{limit}", file=sys.stderr)
 
             print("Connections:", file=sys.stderr)
@@ -117,11 +123,14 @@ class CliApplication:
 
     def run(self, argv: list[str] | None = None) -> int:
         """Run the program and return the exit code."""
-        args = self._parser().parse_args(argv)
+        parser = self._parser()
+        args = parser.parse_args(argv)
+        if args.timeout <= 0:
+            parser.error("--timeout must be positive")
         if args.map is None or args.gui:
             return self._show_gui(args.map)
         try:
-            solution = Solution.solve(args.map)
+            solution = Solution.solve(args.map, args.timeout)
         except OSError as error:
             print(f"Error: cannot read '{error.filename}'", file=sys.stderr)
             return 1
