@@ -1,0 +1,14 @@
+[project]
+name = "fly-in"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "pillow>=12.3.0",
+    "ursina>=7.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "flake8>=7.4.1",
+    "mypy>=2.4.1",
+]

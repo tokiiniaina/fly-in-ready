@@ -57,8 +57,8 @@ class CliApplication:
                             dest="capacity_info", action="store_true",
                             help="show detailed information for each turn")
         parser.add_argument("--timeout", type=float, default=30.0,
-                    metavar="SECONDS",
-                    help="abort if the simulation takes longer")
+                            metavar="SECONDS",
+                            help="abort if the simulation takes longer")
         return parser
 
     @staticmethod
