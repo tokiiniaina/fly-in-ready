@@ -7,7 +7,7 @@ from ursina import Entity
 
 import viewer_theme as theme
 from checker import TurnState
-from viewer_adapter import SimulationResult
+from app import Solution
 from viewer_draw import Caption, Draw, TextButton
 from viewer_layout import Geometry, Rect
 from viewer_motion import PlaybackController
@@ -30,7 +30,7 @@ class Hud:
     faster, map, quit) to their callbacks.
     """
 
-    def __init__(self, parent: Any, aspect: float, result: SimulationResult,
+    def __init__(self, parent: Any, aspect: float, result: Solution,
                  map_label: str,
                  actions: dict[str, Callable[[], None]]) -> None:
         """Build the HUD and anchor it to the left edge of the window."""
@@ -76,7 +76,7 @@ class Hud:
         self.buttons[key] = TextButton(self.root, text, x, y, width, height,
                                        actions[key], size)
 
-    def _legend(self, result: SimulationResult) -> None:
+    def _legend(self, result: Solution) -> None:
         """List only the zone kinds that exist on this map."""
         present = {z.zone_type for z in result.data.zones.values()}
         present |= {"start", "end"}

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from ursina import Entity, camera, destroy, window
 
 import viewer_theme as theme
-from viewer_adapter import SimulationResult
+from app import Solution
 from viewer_catalog import DroneSkin, MapEntry
 from viewer_draw import Caption, Draw, Selector, TextButton
 from viewer_entities import DroneView, NetworkView, View
@@ -28,6 +28,7 @@ CARD_WIDTH = 0.58
 CARD_HEIGHT = 0.90
 CARD_SCALE = 0.6
 MAX_MESSAGE = 70
+SIMULATION_TIME_LIMIT = 30.0  # seconds, so a huge map cannot freeze the window
 SPRITE_Y = -0.175
 PREVIEW_DELAY = 0.15
 MAP_POLL_INTERVAL = 0.25
@@ -290,7 +291,8 @@ class MenuScreen(Screen):
         if entry is None or not entry.valid:
             return
         try:
-            result = SimulationResult.run(str(entry.path))
+            result = Solution.solve(
+                str(entry.path), SIMULATION_TIME_LIMIT)
         except (OSError, ValueError) as error:
             self._message = f"ERROR: {error}"[:MAX_MESSAGE]
             self._refresh(False)
@@ -306,7 +308,7 @@ class SimulationScreen(Screen):
     _bar: TimelineBar
 
     def __init__(self, host: "ViewerApp", map_label: str, skin: DroneSkin,
-                 result: SimulationResult) -> None:
+                 result: Solution) -> None:
         """Start playing the result right away."""
         super().__init__(host)
         self._label = map_label

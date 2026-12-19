@@ -1,4 +1,4 @@
-nb_drones: 3
+nb_drones: 3x
 start_hub: start 0 0
 end_hub: end 10 0
 

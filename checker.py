@@ -57,15 +57,13 @@ class Replay:
 
     def play(self, lines: list[str],
              after_turn: Callable[[Counter[Link]], None] | None = None,
-             keep_states: bool = True) -> list[TurnState]:
+             ) -> list[TurnState]:
         """Replay all lines; return the fleet before and after each turn.
 
         `after_turn` receives the links used during a turn and may raise
         ValueError. Raises ValueError ('turn N: ...') on any broken rule.
-        With `keep_states` False nothing is recorded and [] is returned
-        (enough to only check the output).
         """
-        states = [self.snapshot()] if keep_states else []
+        states = [self.snapshot()]
         for turn, line in enumerate(lines, start=1):
             try:
                 links = self._step(line)
@@ -73,8 +71,7 @@ class Replay:
                     after_turn(links)
             except ValueError as error:
                 raise ValueError(f"turn {turn}: {error}") from None
-            if keep_states:
-                states.append(self.snapshot())
+            states.append(self.snapshot())
         return states
 
     def snapshot(self) -> TurnState:
@@ -186,16 +183,13 @@ class OutputChecker:
         """Start a replay of the map."""
         self._replay = Replay(data)
 
-    def check(self, lines: list[str],
-              keep_states: bool = False) -> list[TurnState]:
-        """Replay all lines and return states when requested.
+    def check(self, lines: list[str]) -> list[TurnState]:
+        """Replay all lines and return the state after each turn.
 
-        Raises ValueError for an invalid output. With `keep_states` false,
-        the replay does not retain turn snapshots and returns an empty list.
+        Raises ValueError for an invalid output.
         """
         replay = self._replay
-        states = replay.play(
-            lines, self._check_capacities, keep_states=keep_states)
+        states = replay.play(lines, self._check_capacities)
         for number, drone in replay.drones.items():
             if drone.zone != replay.end:
                 raise ValueError(

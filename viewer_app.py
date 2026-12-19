@@ -10,11 +10,12 @@ from PIL import Image
 from ursina import Entity, Texture, Ursina, application, camera, scene, window
 
 import viewer_theme as theme
-from viewer_adapter import SimulationResult
+from app import Solution
 from viewer_catalog import DroneCatalog, ViewerSession
 from viewer_draw import Draw
 from viewer_layout import Geometry
-from viewer_screens import ACTIVE_FPS, MenuScreen, Screen, SimulationScreen
+from viewer_screens import (
+    ACTIVE_FPS, SIMULATION_TIME_LIMIT, MenuScreen, Screen, SimulationScreen)
 
 MAX_FRAME = 0.1
 PROBE_ENV = "FLY_IN_PROBE"
@@ -111,7 +112,7 @@ class ViewerApp:
             raise FileNotFoundError(f"missing '{theme.BACKGROUND_PATH}'")
         start = self._start_map
         launch = (None if start is None
-                  else (start, SimulationResult.run(start)))
+                  else (start, Solution.solve(start, SIMULATION_TIME_LIMIT)))
         loadPrcFileData("", "sync-video 0")
         engine = Ursina(title="Fly-in", borderless=False,
                         development_mode=False)
@@ -145,7 +146,7 @@ class ViewerApp:
         self.session.reload_maps()
         self._pending = lambda: MenuScreen(self, message)
 
-    def open_simulation(self, result: SimulationResult) -> None:
+    def open_simulation(self, result: Solution) -> None:
         """Show the simulation of a backend result (next frame)."""
         entry = self.session.entry
         if entry is None:

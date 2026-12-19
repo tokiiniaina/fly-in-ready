@@ -13,37 +13,45 @@ from simulator import Simulator
 
 @dataclass(frozen=True)
 class Solution:
-    """A solved map: the lines to print and the verdict of the checker."""
+    """A solved map: the lines to print, the turns, and the checker verdict."""
 
     data: MapData
     lines: list[str]
+    states: list[TurnState]
     check_error: str | None
-    states: list[TurnState] | None = None
 
     @property
     def valid(self) -> bool:
         """Tell whether the checker accepted the lines."""
         return self.check_error is None
 
+    @property
+    def total_turns(self) -> int:
+        """Number of simulation turns (states[0] is the start)."""
+        return len(self.states) - 1
+
     @classmethod
-    def solve(cls, map_path: str,
-              time_limit: float | None = None,
-              keep_states: bool = False) -> "Solution":
-        """Parse, simulate and check; the checker verdict is stored.
+    def solve(cls, map_path: str, time_limit: float) -> "Solution":
+        """Solve a map: used by the command line and by the viewer.
 
         Raises:
             OSError: If the map file cannot be read.
             ValueError: If the map is invalid or cannot be simulated.
         """
+        # 1. Read the map.
         data = MapParser().parse(map_path)
+        # 2. Find the moves of the drones.
         lines = Simulator(data, time_limit).run()
+        # 3. Check them with the independent checker.
         try:
-            states = OutputChecker(data).check(lines, keep_states=keep_states)
-        except ValueError as error:
-            fallback = (
-                Replay(data).play(lines) if keep_states else None)
-            return cls(data, lines, str(error), fallback)
-        return cls(data, lines, None, states if keep_states else None)
+            states = OutputChecker(data).check(lines)
+            error = None
+        except ValueError as exc:
+            # Rule broken: still replay the moves so the viewer can show them.
+            states = Replay(data).play(lines)
+            error = str(exc)
+        # 4. Build the result.
+        return cls(data, lines, states, error)
 
 
 class CliApplication:
@@ -145,8 +153,7 @@ class CliApplication:
         if args.map is None or args.gui:
             return self._show_gui(args.map)
         try:
-            solution = Solution.solve(
-                args.map, args.timeout, keep_states=args.capacity_info)
+            solution = Solution.solve(args.map, args.timeout)
         except OSError as error:
             print(f"Error: cannot read '{error.filename}'", file=sys.stderr)
             return 1
@@ -158,9 +165,6 @@ class CliApplication:
             return 1
         print("\n".join(solution.lines))
         if args.capacity_info:
-            if solution.states is None:
-                raise RuntimeError(
-                    "capacity information requires replay states")
             self._show_capacity_info(
                 solution.data, solution.lines, solution.states)
         print(f"{len(solution.lines)} turns", file=sys.stderr)
