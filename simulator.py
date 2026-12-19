@@ -199,16 +199,27 @@ class Simulator:
         return [(self._names[zone], turn) for zone, turn in path]
 
     def _reserve(self, path: list[State]) -> None:
-        """Mark the zones and links used by a planned path."""
-        number = self._number
-        for (zone, begin), (nxt, end) in zip(path, path[1:]):
-            use = self._zone_use[number[nxt]]
-            use[end] = use.get(end, 0) + 1
-            if nxt != zone:
-                link = self._link_of(number[zone], number[nxt])
-                used = self._link_use[link]
-                for turn in range(begin + 1, end + 1):
-                    used[turn] = used.get(turn, 0) + 1
+        """Reserve the zones and links used by a planned path."""
+
+        zone_ids = self._number
+
+        for (current, start_turn), (next_zone, arrival_turn) in zip(
+            path,
+            path[1:],
+        ):
+            zone_usage = self._zone_use[zone_ids[next_zone]]
+            zone_usage[arrival_turn] = zone_usage.get(arrival_turn, 0) + 1
+
+            if next_zone != current:
+                link_id = self._link_of(
+                    zone_ids[current],
+                    zone_ids[next_zone]
+                )
+
+                link_usage = self._link_use[link_id]
+
+                for turn in range(start_turn + 1, arrival_turn + 1):
+                    link_usage[turn] = link_usage.get(turn, 0) + 1
 
     def _link_of(self, first: int, second: int) -> int:
         """Return the number of the link between two zones."""
