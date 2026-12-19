@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from app import Solution
-from checker import Replay, TurnState
+from checker import TurnState
 from models import MapData
 
 
@@ -37,5 +37,7 @@ class SimulationResult:
             OSError: If the map file cannot be read.
             ValueError: If the map is invalid or a move is illegal.
         """
-        solution = Solution.solve(map_path)
-        return cls(solution, Replay(solution.data).play(solution.lines))
+        solution = Solution.solve(map_path, keep_states=True)
+        if solution.states is None:
+            raise RuntimeError("viewer simulation requires replay states")
+        return cls(solution, solution.states)

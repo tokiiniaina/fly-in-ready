@@ -186,14 +186,21 @@ class OutputChecker:
         """Start a replay of the map."""
         self._replay = Replay(data)
 
-    def check(self, lines: list[str]) -> None:
-        """Replay all lines and raise ValueError for an invalid output."""
+    def check(self, lines: list[str],
+              keep_states: bool = False) -> list[TurnState]:
+        """Replay all lines and return states when requested.
+
+        Raises ValueError for an invalid output. With `keep_states` false,
+        the replay does not retain turn snapshots and returns an empty list.
+        """
         replay = self._replay
-        replay.play(lines, self._check_capacities, keep_states=False)
+        states = replay.play(
+            lines, self._check_capacities, keep_states=keep_states)
         for number, drone in replay.drones.items():
             if drone.zone != replay.end:
                 raise ValueError(
                     f"after turn {len(lines)}: D{number} was not delivered")
+        return states
 
     def _check_capacities(self, links: Counter[Link]) -> None:
         """Check zone and link capacities after a turn."""

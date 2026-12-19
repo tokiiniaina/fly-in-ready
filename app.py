@@ -5,7 +5,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 
-from checker import OutputChecker, Replay
+from checker import OutputChecker, Replay, TurnState
 from map_parser import MapParser
 from models import MapData
 from simulator import Simulator
@@ -18,6 +18,7 @@ class Solution:
     data: MapData
     lines: list[str]
     check_error: str | None
+    states: list[TurnState] | None = None
 
     @property
     def valid(self) -> bool:
@@ -26,7 +27,8 @@ class Solution:
 
     @classmethod
     def solve(cls, map_path: str,
-              time_limit: float | None = None) -> "Solution":
+              time_limit: float | None = None,
+              keep_states: bool = False) -> "Solution":
         """Parse, simulate and check; the checker verdict is stored.
 
         Raises:
@@ -36,10 +38,12 @@ class Solution:
         data = MapParser().parse(map_path)
         lines = Simulator(data, time_limit).run()
         try:
-            OutputChecker(data).check(lines)
+            states = OutputChecker(data).check(lines, keep_states=keep_states)
         except ValueError as error:
-            return cls(data, lines, str(error))
-        return cls(data, lines, None)
+            fallback = (
+                Replay(data).play(lines) if keep_states else None)
+            return cls(data, lines, str(error), fallback)
+        return cls(data, lines, None, states if keep_states else None)
 
 
 class CliApplication:
@@ -62,15 +66,26 @@ class CliApplication:
         return parser
 
     @staticmethod
-    def _show_capacity_info(data: MapData, lines: list[str]) -> None:
+    def _show_capacity_info(data: MapData, lines: list[str],
+                            states: list[TurnState]) -> None:
         """Print detailed information after every turn."""
-        usage = []
-        states = Replay(data).play(
-            lines, lambda links: usage.append(links.copy()))
-
         start, end = data.hubs()
 
         for turn, state in enumerate(states[1:], start=1):
+            prev = states[turn - 1]
+            used: Counter[frozenset[str]] = Counter()
+            for old, drone in zip(prev.drones, state.drones):
+                if old.flight is not None:
+                    edge = frozenset(old.flight)
+                elif drone.flight is not None:
+                    edge = frozenset(drone.flight)
+                elif old.zone != drone.zone:
+                    assert old.zone is not None and drone.zone is not None
+                    edge = frozenset((old.zone, drone.zone))
+                else:
+                    continue
+                used[edge] += 1
+
             print(f"\n--- Turn {turn} ---", file=sys.stderr)
             print(f"Moves: {lines[turn - 1]}", file=sys.stderr)
             print(f"Delivered: {state.delivered}/{data.nb_drones}",
@@ -100,10 +115,10 @@ class CliApplication:
 
             print("Connections:", file=sys.stderr)
             for connection in data.connections:
-                used = usage[turn - 1][connection.link]
+                count = used[connection.link]
                 print(
                     f"  {connection.zone1}-{connection.zone2}: "
-                    f"{used}/{connection.max_link_capacity}",
+                    f"{count}/{connection.max_link_capacity}",
                     file=sys.stderr
                 )
 
@@ -130,7 +145,8 @@ class CliApplication:
         if args.map is None or args.gui:
             return self._show_gui(args.map)
         try:
-            solution = Solution.solve(args.map, args.timeout)
+            solution = Solution.solve(
+                args.map, args.timeout, keep_states=args.capacity_info)
         except OSError as error:
             print(f"Error: cannot read '{error.filename}'", file=sys.stderr)
             return 1
@@ -142,6 +158,10 @@ class CliApplication:
             return 1
         print("\n".join(solution.lines))
         if args.capacity_info:
-            self._show_capacity_info(solution.data, solution.lines)
+            if solution.states is None:
+                raise RuntimeError(
+                    "capacity information requires replay states")
+            self._show_capacity_info(
+                solution.data, solution.lines, solution.states)
         print(f"{len(solution.lines)} turns", file=sys.stderr)
         return 0
