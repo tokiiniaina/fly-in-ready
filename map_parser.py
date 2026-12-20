@@ -1,7 +1,6 @@
 """Parse a map file into a MapData."""
 
 import re
-
 from models import Connection, Link, MapData, Zone
 
 
@@ -17,7 +16,7 @@ class MapParser:
     ZONE_PREFIXES = ("hub", "start_hub", "end_hub")
     ZONE_TYPES = ("normal", "blocked", "restricted", "priority")
     ZONE_KEYS = ("zone", "color", "max_drones")
-    METADATA_ITEM = re.compile(r"[a-z_]+=[^\s=\[\]]+")  # like color=red
+    METADATA_ITEM = re.compile(r"[a-z_]+=[^\s=\[\]]+")
 
     def __init__(self) -> None:
         """Start with an empty map, at no line."""
@@ -161,7 +160,7 @@ class MapParser:
             raise self._error(f"invalid zone type '{zone_type}'")
         if prefix != "hub" and zone_type == "blocked":
             raise self._error(f"'{prefix}' cannot be a blocked zone")
-        max_drones = 1  # on start_hub and end_hub, max_drones is ignored
+        max_drones = 1
         if prefix == "hub" and "max_drones" in metadata:
             max_drones = self._positive_int(
                 metadata["max_drones"], "max_drones", self.MAX_VALUE)

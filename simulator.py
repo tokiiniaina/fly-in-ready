@@ -5,8 +5,6 @@ import time
 
 from models import ENTRY_COST, MapData
 
-# A state is (zone number, turn). A move is (next zone, travel time,
-# link number or -1 when waiting, penalty added by this move).
 State = tuple[int, int]
 Move = tuple[int, int, int, int]
 
@@ -31,12 +29,9 @@ class Simulator:
         self._time_limit = time_limit
         self._deadline: float | None = None
         start_name, end_name = data.hubs()
-        self._names = sorted(data.zones)  # zone number = place in this list
+        self._names = sorted(data.zones)
         number = {name: i for i, name in enumerate(self._names)}
         self._start, self._end = number[start_name], number[end_name]
-
-        # Neighbors of each zone as (zone number, link number); the link
-        # number is the place of the connection in the file.
         neighbors: list[list[tuple[int, int]]] = [[] for _ in self._names]
         self._link_between: dict[tuple[int, int], int] = {}
         for link, conn in enumerate(data.connections):
@@ -47,8 +42,6 @@ class Simulator:
             self._link_between[(second, first)] = link
         self._link_name = [f"{c.zone1}-{c.zone2}" for c in data.connections]
         self._link_capacity = [c.max_link_capacity for c in data.connections]
-
-        # Zones from which the end can be reached without a blocked zone.
         reachable = {self._end}
         todo = [self._end]
         while todo:
@@ -58,15 +51,10 @@ class Simulator:
                     reachable.add(neighbor)
                     todo.append(neighbor)
         self._reachable_start = self._start in reachable
-
-        # Every zone can hold max_drones drones, except start and end.
         self._zone_limit = [
             self.UNLIMITED if zone in (self._start, self._end)
             else data.zones[name].max_drones
             for zone, name in enumerate(self._names)]
-        # Moves of each zone: waiting first, then one move per neighbor.
-        # Waiting is free in the start zone and costs 1 penalty elsewhere.
-        # Entering a priority zone is free, any other zone costs 1 penalty.
         self._moves: list[list[Move]] = []
         for zone in range(len(self._names)):
             moves = [(zone, 1, -1, int(zone != self._start))]
@@ -76,7 +64,6 @@ class Simulator:
                     moves.append((neighbor, ENTRY_COST[kind], link,
                                   int(kind != "priority")))
             self._moves.append(moves)
-        # Drones present in each zone / on each link, turn by turn.
         self._zone_use: list[dict[int, int]] = [{} for _ in self._names]
         self._link_use: list[dict[int, int]] = [{} for _ in self._link_name]
 
@@ -102,7 +89,7 @@ class Simulator:
         """
         best_penalty = {(self._start, 0): 0}
         came_from: dict[State, State] = {}
-        queue = [(0, 0, self._start)]  # (turn, penalty, zone)
+        queue = [(0, 0, self._start)]
         pops = 0
         while queue:
             pops += 1
@@ -110,7 +97,7 @@ class Simulator:
                 self._check_time()
             turn, penalty, zone = heapq.heappop(queue)
             if penalty > best_penalty[(zone, turn)]:
-                continue  # a better way to this state was found already
+                continue
             if zone == self._end:
                 return self._trace(came_from, (zone, turn))
             for next_zone, travel, link, extra in self._moves[zone]:
@@ -174,8 +161,8 @@ class Simulator:
         for drone, path in enumerate(paths, start=1):
             for (zone, begin), (next_zone, end) in zip(path, path[1:]):
                 if next_zone == zone:
-                    continue  # the drone waits: nothing is printed
-                if end - begin == 2:  # flying toward a restricted zone
+                    continue
+                if end - begin == 2:
                     name = self._link_name[self._link_between[
                         (zone, next_zone)]]
                     turns.setdefault(begin + 1, []).append(f"D{drone}-{name}")

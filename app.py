@@ -38,19 +38,14 @@ class Solution:
             OSError: If the map file cannot be read.
             ValueError: If the map is invalid or cannot be simulated.
         """
-        # 1. Read the map.
         data = MapParser().parse(map_path)
-        # 2. Find the moves of the drones.
         lines = Simulator(data, time_limit).run()
-        # 3. Check them with the independent checker.
         try:
             states = OutputChecker(data).check(lines)
             error = None
         except ValueError as exc:
-            # Rule broken: still replay the moves so the viewer can show them.
             states = Replay(data).play(lines)
             error = str(exc)
-        # 4. Build the result.
         return cls(data, lines, states, error)
 
 
